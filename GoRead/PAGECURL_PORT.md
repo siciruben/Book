@@ -19,3 +19,8 @@ Grabfold documenta un renderer DOM per pagine HTML e un renderer WebGL cilindric
 ## Attribuzione e licenza
 
 La geometria e il modello d'interazione sono un adattamento del progetto [Grabfold](https://github.com/javocsoft/grabfold), MIT © 2026 JavocSoft. Il bundle Grabfold non viene importato: GoRead mantiene la propria paginazione, le proprie gesture e il proprio renderer. L'avviso MIT è incluso in `GRABFOLD-LICENSE.txt`.
+
+
+## Aggiornamento fluidità e gesto diagonale
+
+La limitazione che attenuava lo spostamento verticale della mano è stata rimossa: il punto di presa segue ora direttamente la coordinata verticale del dito, anche quando si trascina l'angolo dall'alto verso il basso in diagonale. Al rilascio, lo spostamento verticale residuo rientra gradualmente durante l'animazione di completamento/annullamento, evitando il salto alla fine del gesto. Gli eventi touch sono inoltre accorpati a un aggiornamento per frame tramite `requestAnimationFrame`.

@@ -16,7 +16,6 @@
   const SHADOW_SPAN = 0.42;
   const ROLL_SHARE = 0.75;
   const LEAST_MOVE = 0.5;
-  const MAX_LEAN = 1.6;
 
   const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -58,18 +57,12 @@
     const grab = { x: spine === 'left' ? width : 0, y: input.grabY };
     const reached = spine === 'left' ? width - carried : carried;
     const spineX = spine === 'left' ? 0 : width;
-    const gap = reached - spineX;
-    const roomAt = y => {
-      const bound = Math.hypot(width, input.grabY - y);
-      return Math.sqrt(Math.max(0, bound * bound - gap * gap));
-    };
-    const fromTop = roomAt(0), fromBottom = roomAt(height);
-    const lean = MAX_LEAN * carried;
+    // Keep the hand point faithful to the pointer's vertical travel. The old
+    // lean limiter increasingly suppressed diagonal drags near the corner,
+    // making the crease appear detached from the finger.
     const point = {
       x: reached,
-      y: clamp(input.grabY + input.lift,
-        Math.max(-fromTop, height - fromBottom, input.grabY - lean),
-        Math.min(fromTop, height + fromBottom, input.grabY + lean))
+      y: clamp(input.grabY + input.lift, -height * 0.75, height * 1.75)
     };
     const normal = { x: point.x - grab.x, y: point.y - grab.y };
     const middle = { x: (grab.x + point.x) / 2, y: (grab.y + point.y) / 2 };
@@ -129,11 +122,15 @@
     const dpr = Math.min(2, window.devicePixelRatio || 1);
     const clientY = options && Number.isFinite(options.clientY) ? options.clientY : rect.top + height / 2;
     const grabY = clamp(clientY - rect.top, 0, height);
-    const backPage = st.fwd ? st.to : st.from;
+    // The reverse face belongs to the sheet being turned, not to the
+    // destination page underneath. Otherwise the destination text appears
+    // on the moving flap as soon as the gesture starts (page inversion).
+    const backPage = st.fwd ? st.from : st.to;
     const stride = options && Number.isFinite(options.stride) ? options.stride : width;
 
-    // The existing page remains the resting face. A second DOM snapshot is
-    // the reverse face and shows the page that will be revealed underneath.
+    // The existing page remains the resting face. The reverse face is a
+    // snapshot of that same sheet; the live reader underneath shows the
+    // destination page. Keeping these separate avoids swapping page content.
     const flapRoot = document.createElement('div');
     Object.assign(flapRoot.style, {
       position: 'absolute', left: `${pageLeft}px`, top: `${pageTop}px`,
@@ -178,8 +175,7 @@
       lift: 0,
       set(c) {
         const progressAlongTrack = st.fwd ? c : 1 - c;
-        const scale = this.programmatic ? 1 : rd.clientWidth / width;
-        const progress = clamp(progressAlongTrack * scale, 0, 1);
+        const progress = clamp(progressAlongTrack, 0, 1);
         const fold = foldGeometry({
           spine: st.fwd ? 'left' : 'right', width, height,
           progress, grabY: this.grabY, lift: this.lift
@@ -191,7 +187,6 @@
           `linear-gradient(to right, rgba(0,0,0,${dark.toFixed(3)}), rgba(0,0,0,0))`);
         flapRoot.style.transform = `translate(${fold.place.x.toFixed(2)}px, ${fold.place.y.toFixed(2)}px) rotate(${fold.place.angle.toFixed(4)}rad)`;
         reverse.style.clipPath = polygon(fold.flap);
-        reverse.style.backgroundColor = `color-mix(in oklab, ${paper} ${Math.max(0, 100 - 28 * fold.depth).toFixed(1)}%, #fff)`;
         placeBand(rollBand, fold.roll,
           `linear-gradient(to right, rgba(0,0,0,${dark.toFixed(3)}) 0%, rgba(0,0,0,${(dark * .62).toFixed(3)}) 7%, rgba(255,255,255,${(.2 * fold.depth).toFixed(3)}) 18%, rgba(0,0,0,${(dark * .4).toFixed(3)}) 40%, rgba(0,0,0,0) 100%)`);
       },

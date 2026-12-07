@@ -1040,9 +1040,14 @@ function cardAnimate(st, toX, dur, commit, then) {
   let raf = 0, over = false;
   const finish = () => { if (over) return; over = true; cancelAnimationFrame(raf); cardEnd(st, commit); if (R.fx === finish) R.fx = null; if (then) then(); };
   R.fx = finish;
+  const lift0 = st.cu ? st.cu.lift : 0;
   const step = now => {
     const t = Math.min(1, (now - t0) / dur);
-    cardSet(st, x0 + (toX - x0) * ease(t));
+    const k = ease(t);
+    // On release, carry the last diagonal gesture smoothly into the
+    // automatic turn instead of freezing its Y offset and snapping at end.
+    if (st.cu) st.cu.lift = lift0 * (1 - k);
+    cardSet(st, x0 + (toX - x0) * k);
     if (t < 1) raf = requestAnimationFrame(step); else finish();
   };
   raf = requestAnimationFrame(step);
@@ -1050,7 +1055,7 @@ function cardAnimate(st, toX, dur, commit, then) {
 function turnFx(from, to) {
   const st = cardBegin(from, to);
   if (st.cu) { st.io = true; st.cu.programmatic = true; }
-  cardAnimate(st, st.fwd ? -st.w : 0, st.cu ? 850 : 420, true);
+  cardAnimate(st, st.fwd ? -st.w : 0, 420, true);
 }
 /* Dissolvenza incrociata: la pagina nuova è già sotto, la copia della vecchia svanisce sopra (nessun lampo di vuoto) */
 function fadeFx(from, to) {
@@ -1773,8 +1778,18 @@ function bindReader() {
       if (S.mode === 'paged' && S.tapNav && x < 0.2) prev(); else if (S.mode === 'paged' && S.tapNav && x > 0.8) next(); else setChrome(!R.chrome);
     }
   });
-  let tx = 0, ty = 0, tt = 0, drag = null, lastX = 0, lastT = 0, vx = 0, swiped = false;
+  let tx = 0, ty = 0, tt = 0, drag = null, lastX = 0, lastT = 0, vx = 0, swiped = false, dragFrame = 0, pendingDrag = null;
   const canDrag = () => S.mode === 'paged' && (S.turn === 'sfoglia' || S.turn === 'curl') && !reduceMotion() && !R.busy && R.ch;
+  // Render at most once per display frame: touch hardware can emit more
+  // move events than the browser can paint, which otherwise wastes main-thread work.
+  const paintDrag = () => {
+    dragFrame = 0;
+    if (!drag || !pendingDrag) return;
+    const p = pendingDrag; pendingDrag = null;
+    if (drag.cu) drag.cu.lift = p.clientY - drag.cu.startClientY;
+    const w = drag.w, off = p.dx - Math.sign(p.dx) * 10;
+    cardSet(drag, drag.fwd ? clamp(Math.min(0, off), -w, 0) : clamp(Math.max(0, off) - w, -w, 0));
+  };
   pg.addEventListener('touchstart', e => {
     const t = e.changedTouches[0]; tx = lastX = t.clientX; ty = t.clientY; tt = lastT = Date.now(); vx = 0; swiped = false;
     stopFx();
@@ -1791,13 +1806,14 @@ function bindReader() {
       hideBack(); clearTemp(); hideBars(); if (R.chrome) setChrome(false);
       drag = cardBegin(R.page, to, { clientY: ty }); drag.x0 = dx; swiped = true;
     }
-    if (drag.cu) drag.cu.lift = t.clientY - drag.cu.startClientY;
-    const w = drag.w, off = dx - Math.sign(dx) * 10;
-    cardSet(drag, drag.fwd ? clamp(Math.min(0, off), -w, 0) : clamp(Math.max(0, off) - w, -w, 0));
+    pendingDrag = { dx, clientY: t.clientY };
+    if (!dragFrame) dragFrame = requestAnimationFrame(paintDrag);
     if (e.cancelable) e.preventDefault();
   }, { passive: false });
   const endDrag = (cancel) => {
-    if (!drag) return; const d = drag; drag = null;
+    if (!drag) return;
+    if (dragFrame) { cancelAnimationFrame(dragFrame); dragFrame = 0; paintDrag(); }
+    const d = drag; drag = null; pendingDrag = null;
     const progress = d.fwd ? -d.x / d.w : (d.x + d.w) / d.w;
     const flick = d.fwd ? vx < -0.35 : vx > 0.35, back = d.fwd ? vx > 0.35 : vx < -0.35;
     const commit = !cancel && !back && (progress > 0.28 || flick) ;
