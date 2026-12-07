@@ -156,6 +156,7 @@
     // flapClip is NOT transformed: it clips the rotated flap in sheet
     // coordinates, so the flap stays inside the hinged sheet.
     const flapClip = document.createElement('div');
+    flapClip.className = 'pc-curl';
     Object.assign(flapClip.style, {
       position: 'absolute', left: `${pageLeft}px`, top: `${pageTop}px`,
       width: `${width}px`, height: `${height}px`, zIndex: '6',
@@ -192,6 +193,7 @@
     flapRoot.append(reverse);
 
     const castRoot = document.createElement('div');
+    castRoot.className = 'pc-curl';
     Object.assign(castRoot.style, {
       position: 'absolute', left: `${pageLeft}px`, top: `${pageTop}px`,
       width: `${width}px`, height: `${height}px`, zIndex: '5',

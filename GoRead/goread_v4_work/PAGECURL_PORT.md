@@ -45,16 +45,16 @@ In `cardBegin` la pagina di destinazione viene mostrata sotto il foglio in entra
 
 ### Cambio di capitolo con Curl (v9)
 
-L'effetto Curl (e Libro) ora vale anche al cambio di capitolo, sia con tocco/tastiera sia trascinando il dito oltre l'ultima o la prima pagina. Il foglio è la copia della pagina attuale (`chapBegin`); sotto si carica il capitolo nuovo (prima pagina andando avanti, ultima andando indietro). Se il gesto viene annullato, il capitolo di partenza viene ricaricato sotto il foglio prima di toglierlo. Nelle impostazioni la voce si chiama ora semplicemente «Curl».
+L'effetto Curl (e Scheda) ora vale anche al cambio di capitolo, sia con tocco/tastiera sia trascinando il dito oltre l'ultima o la prima pagina. Il foglio è la copia della pagina attuale (`chapBegin`); sotto si carica il capitolo nuovo (prima pagina andando avanti, ultima andando indietro). Se il gesto viene annullato, il capitolo di partenza viene ricaricato sotto il foglio prima di toglierlo. Nelle impostazioni la voce si chiama ora semplicemente «Curl».
 
 ### Partenza morbida dal bordo (v10)
 
 Il foglio non salta più sotto il dito all'inizio del gesto: parte sempre dal bordo e raggiunge la posizione del dito con un avvicinamento esponenziale (`FOLLOW_TAU` in `app.js`, 90 ms, indipendente dal frame rate). Vale anche per il movimento verticale della piega. Al rilascio la decisione (completa/annulla) usa la posizione reale del dito, mentre l'animazione parte da ciò che si vede, quindi senza scatti.
 
-### Retro del foglio e regole del Libro (v11)
+### Retro del foglio e regole della Scheda (v11)
 
 - **Retro in controluce:** la parte girata è ora il riflesso speculare della pagina sotto (una sola riflessione attorno alla piega, non più una rotazione), con testo sbiadito su carta un po' più chiara, come il retro di un foglio vero. Nel tema scuro la carta si schiarisce molto meno.
-- **Libro, stesse regole del Curl:** il foglio che si muove è sempre la pagina di partenza e sotto c'è già quella di destinazione. In avanti il foglio esce a sinistra, all'indietro esce a destra (prima, all'indietro, rientrava da sinistra mostrando la pagina sbagliata). Gli angoli arrotondati passano sul lato che si muove.
+- **Scheda (ex Libro), stesse regole del Curl:** il foglio che si muove è sempre la pagina di partenza e sotto c'è già quella di destinazione. In avanti il foglio esce a sinistra, all'indietro esce a destra (prima, all'indietro, rientrava da sinistra mostrando la pagina sbagliata). Gli angoli arrotondati passano sul lato che si muove.
 
 ### Correzioni di stabilità del gesto (v12)
 
@@ -70,3 +70,13 @@ Il foglio non salta più sotto il dito all'inizio del gesto: parte sempre dal bo
 ### Presa assoluta e ingresso morbido (v13)
 
 Nel Curl il punto di presa della piega segue ora la posizione **assoluta** del dito sul foglio, non solo il suo spostamento: partendo da una zona centrale il bordo arriva comunque sotto il dito. All'inizio del gesto l'avvicinamento è più lento (la costante di tempo parte da ~220 ms e scende a 90 ms, `followStep`), così il foglio scivola dal bordo fino al dito senza scatti. La decisione di completare/annullare al rilascio resta basata sullo spostamento (`drag.td`), quindi soglie e flick non cambiano.
+
+### Mai a metà strada (v14)
+
+Il foglio, in Curl come in Scheda (ex «Libro») e in Dissolvi, deve sempre concludersi: o completa il giro o torna a posto.
+
+- **Watchdog:** ogni animazione ha un timer di sicurezza (`durata + 450 ms`) che la chiude anche se il browser non produce frame; il velo di Dissolvi ha lo stesso.
+- **Rilascio perso:** `touchend`/`touchcancel` anche a livello di documento, `blur`, `visibilitychange` e `orientationchange` chiudono il gesto.
+- **Cambio capitolo:** se il caricamento non finisce entro 5 s il foglio torna al capitolo di partenza; anche il ritorno ha un limite di 3 s.
+- **Errori:** un'eccezione durante la creazione o la chiusura del foglio non lascia nulla sullo schermo (`sweepTurn`), e prima di ogni nuovo gesto i fogli orfani vengono rimossi.
+- Nelle impostazioni l'effetto «Libro» si chiama ora «Scheda».

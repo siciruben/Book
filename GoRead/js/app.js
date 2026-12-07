@@ -1037,6 +1037,19 @@ function cardSet(st, x) {
   st.card.style.setProperty('--cr-k', Math.min(1, travel * 7).toFixed(3));
   st.card.style.setProperty('--sh', (0.5 * Math.min(1, cover * 1.6)).toFixed(3));
 }
+/* Rete di sicurezza: toglie qualsiasi foglio rimasto orfano (eccezione a metà costruzione, animazione mai conclusa)
+   e riporta il lettore alla pagina corrente. Si usa solo quando nessuna piega è in corso. */
+function sweepTurn() {
+  const rd = $('#reader');
+  const left = $$('.pcard, .pc-dim, .pc-curl', rd);
+  if (left.length || rd.classList.contains('turning')) {
+    left.forEach(n => n.remove());
+    rd.classList.remove('turning');
+    $('#page').style.transform = ''; $('#runHead').style.transform = ''; $('#footer').style.translate = ''; $('#footer').style.zIndex = ''; $('#ribbon').style.translate = '';
+    if (R.ch) flowTo(R.page);
+    syncRibbon(false);
+  }
+}
 function cardEnd(st, commit) {
   if (st.done) return; st.done = true;
   st.card.remove(); st.dim.remove(); if (st.cu) st.cu.end();
@@ -1048,14 +1061,21 @@ function cardEnd(st, commit) {
 function cardAnimate(st, toX, dur, commit, then) {
   const x0 = st.x, t0 = performance.now();
   const ease = st.io ? (t => t * t * t * (t * (6 * t - 15) + 10)) : (t => 1 - Math.pow(1 - t, 3.2));   /* curl: partenza e arrivo dolci */
-  let raf = 0, over = false;
+  let raf = 0, over = false, wd = 0;
   const finish = () => {
-    if (over) return; over = true; cancelAnimationFrame(raf);
-    const done = () => { cardEnd(st, commit); if (R.fx === finish) R.fx = null; if (then) then(); };
-    /* capitolo: se il gesto è annullato, sotto va ricaricato il capitolo di partenza prima di togliere il foglio */
-    if (st.chap && !commit) { go(st.chap.spine0, { off: st.chap.off0, cause: 'layout' }).then(done, done); } else done();
+    if (over) return; over = true; cancelAnimationFrame(raf); clearTimeout(wd);
+    const done = () => {
+      try { cardEnd(st, commit); } catch (e) { console.error(e); sweepTurn(); }
+      if (R.fx === finish) R.fx = null;
+      try { if (then) then(); } catch (e) { console.error(e); }
+    };
+    /* capitolo: se il gesto è annullato, sotto va ricaricato il capitolo di partenza prima di togliere il foglio
+       (con un limite di tempo: se il caricamento si blocca il foglio viene tolto lo stesso) */
+    if (st.chap && !commit) { Promise.race([go(st.chap.spine0, { off: st.chap.off0, cause: 'layout' }), sleep(3000)]).then(done, done); } else done();
   };
   R.fx = finish;
+  /* se il browser non produce i frame (scheda in secondo piano, rallentamenti), la piega si chiude comunque */
+  wd = setTimeout(finish, dur + 450);
   const lift0 = st.cu ? st.cu.lift : 0;
   const step = now => {
     const t = Math.min(1, (now - t0) / dur);
@@ -1069,7 +1089,8 @@ function cardAnimate(st, toX, dur, commit, then) {
   raf = requestAnimationFrame(step);
 }
 function turnFx(from, to) {
-  const st = cardBegin(from, to);
+  let st;
+  try { st = cardBegin(from, to); } catch (e) { console.error(e); sweepTurn(); return; }
   if (st.cu) { st.io = true; st.cu.programmatic = true; }
   cardAnimate(st, st.fwd ? -st.w : 0, 420, true);
 }
@@ -1083,9 +1104,9 @@ function chapBegin(dir, gesture) {
 async function chapterTurn(dir) {
   const st = chapBegin(dir);
   if (st.cu) { st.io = true; st.cu.programmatic = true; }
-  await st.chap.ready;
+  const ok = await Promise.race([st.chap.ready.then(() => true), sleep(5000).then(() => false)]);
   if (st.done) return;
-  cardAnimate(st, st.fwd ? -st.w : 0, 420, true);
+  cardAnimate(st, ok === st.fwd ? -st.w : 0, 420, ok);   /* caricamento bloccato: il foglio torna al capitolo di partenza invece di restare a metà */
 }
 const cardFx = () => S.mode === 'paged' && (S.turn === 'sfoglia' || S.turn === 'curl') && !reduceMotion();
 /* Dissolvenza incrociata: la pagina nuova è già sotto, la copia della vecchia svanisce sopra (nessun lampo di vuoto) */
@@ -1108,6 +1129,7 @@ function fadeFx(from, to) {
   const a = ov.animate({ opacity: [1, 0] }, { duration: 280, easing: 'ease-in-out', fill: 'forwards' });
   const end = () => { try { a.cancel(); } catch (e) { /* ok */ } ov.remove(); $('#footer').style.zIndex = ''; };
   R.fx = end; a.onfinish = () => { if (R.fx === end) R.fx = null; end(); };
+  setTimeout(() => { if (ov.isConnected) { if (R.fx === end) R.fx = null; end(); } }, 280 + 450);   /* mai un velo rimasto a metà */
 }
 function setPage(p, o) {
   o = o || {};
@@ -1604,7 +1626,7 @@ function buildAa() {
     <button data-cyc="margin"><span class="k">Margini</span><span class="v">${MARGIN_NAMES[S.margin] || 'Medi'}</span></button>
     <button data-cyc="justify"><span class="k">Giustif.</span><span class="v">${S.justify ? 'Sì' : 'No'}</span></button>
   </div>
-  <div class="aa-sec"><div class="sect">Effetto pagina</div>${seg('turn', [['sfoglia', 'Libro'], ['curl', 'Curl'], ['scorri', 'Scorri'], ['dissolvi', 'Dissolvi'], ['nessuno', 'Nessuno']])}</div>
+  <div class="aa-sec"><div class="sect">Effetto pagina</div>${seg('turn', [['sfoglia', 'Scheda'], ['curl', 'Curl'], ['scorri', 'Scorri'], ['dissolvi', 'Dissolvi'], ['nessuno', 'Nessuno']])}</div>
   <details class="more"${keepOpen ? ' open' : ''}><summary>Altre impostazioni</summary>
     <div class="aa-sec"><div class="sect">Disposizione</div>${seg('mode', [['paged', 'Pagine'], ['scroll', 'Scorrimento']])}</div>
     <div class="aa-sec"><div class="sect">Doppia pagina (schermi larghi)</div>${seg('spread', [['auto', 'Automatica'], ['single', 'Singola']])}</div>
@@ -1877,6 +1899,7 @@ function bindReader() {
     /* un tocco che ferma una piega in corso serve solo a fermarla: niente tap-zona né barra che compare al rilascio */
     if (R.fx) swallowClick = Date.now() + 600;
     stopFx();
+    if (!drag && !R.fx && !R.busy) sweepTurn();      /* eventuali fogli orfani vengono tolti prima di ogni nuovo gesto */
   }, { passive: true });
   pg.addEventListener('touchmove', e => {
     if (e.touches.length > 1 || getSelection().toString().trim()) return;
@@ -1890,7 +1913,8 @@ function bindReader() {
       const edge = to < 0 || to > R.pages - 1, ns = R.spine + (fwd ? 1 : -1);   /* oltre il bordo: cambio di capitolo, con lo stesso effetto */
       if (edge && (ns < 0 || ns > R.book.spine.length - 1)) return;
       hideBack(); clearTemp(); hideBars(); if (R.chrome) setChrome(false);
-      drag = edge ? chapBegin(fwd ? 1 : -1, { clientY: ty }) : cardBegin(R.page, to, { clientY: ty });
+      try { drag = edge ? chapBegin(fwd ? 1 : -1, { clientY: ty }) : cardBegin(R.page, to, { clientY: ty }); }
+      catch (err) { console.error(err); drag = null; R.drag = null; sweepTurn(); swiped = true; return; }
       R.drag = drag; drag.x0 = dx; drag.tx = drag.td = drag.x; drag.tl = 0; drag.t0 = performance.now(); drag.rdLeft = rd.getBoundingClientRect().left; followT = 0; swiped = true;
     }
     pendingDrag = { dx, clientX: t.clientX, clientY: t.clientY };
@@ -1910,8 +1934,11 @@ function bindReader() {
     const commit = !cancel && !back && (progress > 0.28 || flick);
     const target = commit ? (d.fwd ? -d.w : 0) : (d.fwd ? 0 : -d.w);
     const dur = clamp(Math.abs(target - d.x) / d.w * 380 + 120, 140, 380);
-    const run = () => cardAnimate(d, target, dur, commit, () => { if (commit && !d.chap) setPage(d.to, { instant: true }); });
-    if (d.chap) d.chap.ready.then(run); else run();   /* capitolo: si anima solo a caricamento finito */
+    const run = (ok = true) => {
+      const c = commit && ok, tg = c ? (d.fwd ? -d.w : 0) : (d.fwd ? 0 : -d.w);
+      cardAnimate(d, tg, dur, c, () => { if (c && !d.chap) setPage(d.to, { instant: true }); });
+    };
+    if (d.chap) Promise.race([d.chap.ready.then(() => true), sleep(5000).then(() => false)]).then(run); else run();   /* capitolo: si anima solo a caricamento finito (o dopo 5 s torna indietro) */
   }
   pg.addEventListener('touchend', e => {
     const t = touchOf(e.changedTouches); if (!t) return;
@@ -1922,6 +1949,10 @@ function bindReader() {
     if (Math.abs(dx) > 55 && Math.abs(dy) < 60 && Date.now() - tt < 700) { dx < 0 ? next() : prev(); }
   }, { passive: true });
   pg.addEventListener('touchcancel', () => { tid = null; endDrag(true); }, { passive: true });
+  /* rete di sicurezza: se il rilascio non arriva al foglio (dito uscito dallo schermo, gesto di sistema), si chiude comunque */
+  document.addEventListener('touchend', e => { if (drag && e.touches.length === 0) { tid = null; endDrag(false); } }, { passive: true, capture: true });
+  document.addEventListener('touchcancel', () => { if (drag) { tid = null; endDrag(true); } }, { passive: true, capture: true });
+  window.addEventListener('blur', () => { if (drag) { tid = null; endDrag(true); } });
   /* app in secondo piano o schermo ruotato a metà piega: il gesto si chiude, il foglio non resta a metà */
   document.addEventListener('visibilitychange', () => { if (document.hidden) { tid = null; endDrag(true); stopFx(); } });
   window.addEventListener('orientationchange', () => { tid = null; endDrag(true); });
