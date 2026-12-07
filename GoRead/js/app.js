@@ -998,6 +998,7 @@ function cardBegin(from, to) {
   const cardPg = fwd ? from : to, underPg = fwd ? to : from;
   const rb = bmOnPage(cardPg) ? mk('pc-rb') : null;      /* il segnalibro viaggia con la pagina a cui appartiene */
   setRibbon(!!bmOnPage(underPg), false);
+  $('#footer').style.zIndex = 2;   /* il testo nuovo sta sotto il foglio, non sopra */
   placeBody(body, rd, pg);
   const c = flow.cloneNode(true);
   c.removeAttribute('id'); c.className = 'flow-snap ' + flow.className;
@@ -1026,7 +1027,7 @@ function cardSet(st, x) {
 function cardEnd(st, commit) {
   if (st.done) return; st.done = true;
   st.card.remove(); st.dim.remove();
-  $('#page').style.transform = ''; $('#runHead').style.transform = ''; $('#footer').style.translate = ''; $('#ribbon').style.translate = '';
+  $('#page').style.transform = ''; $('#runHead').style.transform = ''; $('#footer').style.translate = ''; $('#footer').style.zIndex = ''; $('#ribbon').style.translate = '';
   if (st.fwd && !commit) flowTo(st.from);
   if (!st.fwd && commit) flowTo(st.to);
   syncRibbon(false);
@@ -1057,6 +1058,7 @@ function fadeFx(from, to) {
   const ft = footClone();
   const rb = $('#ribbon').classList.contains('on') ? mk('pc-rb') : null;
   setRibbon(!!bmOnPage(to), false);
+  $('#footer').style.zIndex = 2;
   placeBody(body, rd, pg);
   const c = flow.cloneNode(true), cs = getComputedStyle(flow);
   c.removeAttribute('id'); c.className = 'flow-snap ' + flow.className;
@@ -1065,7 +1067,7 @@ function fadeFx(from, to) {
   flowTo(to);
   rd.append(ov);
   const a = ov.animate({ opacity: [1, 0] }, { duration: 280, easing: 'ease-in-out', fill: 'forwards' });
-  const end = () => { try { a.cancel(); } catch (e) { /* ok */ } ov.remove(); };
+  const end = () => { try { a.cancel(); } catch (e) { /* ok */ } ov.remove(); $('#footer').style.zIndex = ''; };
   R.fx = end; a.onfinish = () => { if (R.fx === end) R.fx = null; end(); };
 }
 function setPage(p, o) {
