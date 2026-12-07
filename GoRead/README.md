@@ -7,7 +7,7 @@ Interfaccia «Editoriale»: carta calda, titoli serif in corsivo (Crimson Pro), 
 ## Funzioni
 
 - Libreria con copertine, raccolte, ordinamento, vista a griglia o elenco
-- Effetti di sfogliamento (da «Aa»): stile Libri di iOS, con la pagina che scivola via con gli angoli arrotondati e segue il dito; oppure scorrimento, dissolvenza, nessuno
+- Effetti di sfogliamento (da «Aa»): stile Libri di iOS, con la pagina che scivola via con gli angoli arrotondati e segue il dito; oppure **Curl 3D** (il foglio si arrotola su un cilindro con retro in trasparenza, luce e ombre, in stile Google Play Libri; WebGL), scorrimento, dissolvenza, nessuno
 - Ottimizzato per iPhone e mobile: aree sicure (notch e barra Home), installabile dalla schermata Home, niente zoom sui campi
 - Lettore a pagine o a scorrimento, con font, dimensioni, interlinea e temi (Carta, Seppia, Salvia, Ardesia, Notte)
 - Indice, ricerca nel libro, segnalibri, evidenziazioni e note

@@ -185,7 +185,7 @@ function textDlg(title, value, label, multiline) {
   });
 }
 async function copyText(t) {
-  try { await navigator.clipboard.writeText(t); toast('Copiato negli appunti'); return; } catch (e) { /* ripiego */ }
+  try { await navigator.clipboard.writeText(t); return; } catch (e) { /* ripiego */ }
   const s = openSheet('Copia il testo', `<p class="muted" style="margin:0">La copia automatica non è disponibile: seleziona e copia da qui.</p><textarea readonly id="cpIn" style="min-height:220px">${esc(t)}</textarea>`);
   const ta = $('#cpIn', s); ta.focus(); ta.select();
 }
@@ -588,7 +588,7 @@ async function importOne(buf) {
   for (let i = 0; i < n; i++) {
     const ch = await book.chapter(i, { light: true });
     chars.push(ch.chars); words.push(ch.words); chapters.push(ch);
-    if (i % 3 === 2) { toast(`Leggo «${book.meta.title}» (${i + 1}/${n})`, 0); await sleep(0); }
+    if (i % 3 === 2) await sleep(0);
   }
   let toc = book.toc.map(t => ({ label: t.label, spine: t.spine, level: t.level, off: book.anchorOffset(chapters[t.spine].root, t.frag) }));
   if (!toc.length) {
@@ -620,14 +620,13 @@ async function importFiles(files) {
   if (!list.length) { toast('Scegli file con estensione .epub'); return; }
   let ok = 0, dup = 0;
   for (const f of list) {
-    try { toast(`Leggo «${f.name}»…`, 0); const r = await importOne(await readBuf(f)); if (r === 'dup') dup++; else ok++; }
+    try { const r = await importOne(await readBuf(f)); if (r === 'dup') dup++; else ok++; }
     catch (e) { console.error(e); toast(`Non riesco ad aprire «${f.name}»: ${niceErr(e)}`, 6500); await sleep(2500); }
   }
   renderLibrary();
-  if (ok || dup) toast(ok ? (ok === 1 ? 'Libro aggiunto alla libreria' : ok + ' libri aggiunti') + (dup ? ` (${dup} già presenti)` : '') : 'Questo libro è già nella libreria');
 }
 async function addDemo() {
-  try { const r = await importOne(await EPUB.demo()); if (r && r !== 'dup') toast('Ho aggiunto un libro di esempio'); }
+  try { const r = await importOne(await EPUB.demo()); }
   catch (e) { console.error(e); }
   S.demoDone = true; saveS(); renderLibrary();
 }
@@ -834,7 +833,7 @@ async function openReader(id, at) {
   clearInterval(R.tick);
   R.tick = setInterval(tickStats, 1000);
   R.lastAct = Date.now();
-  if (!S.hint) { S.hint = true; saveS(); toast('Tocca il centro della pagina per mostrare o nascondere i comandi', 4200); }
+  if (!S.hint) { S.hint = true; saveS(); }
 }
 async function closeReader() {
   clearInterval(R.tick); TTS.stop(); closeDrawer(); closeAa(); $('#notePop').hidden = true;
@@ -1010,11 +1009,13 @@ function cardBegin(from, to) {
   rd.append(dim, card);
   if (fwd) flowTo(to);               /* sotto compare già la pagina nuova */
   const st = { fwd, from, to, w, card, dim, x: fwd ? 0 : -w, done: false };
+  if (S.turn === 'curl' && window.GoCurl && GoCurl.init(st, card, rd)) dim.style.display = 'none';   /* curl 3D (WebGL); senza WebGL resta lo stile Libro */
   cardSet(st, st.x);
   return st;
 }
 function cardSet(st, x) {
   st.x = x;
+  if (st.cu) { st.cu.set(Math.min(1, Math.max(0, -x / st.w))); return; }
   const cover = st.fwd ? 1 + x / st.w : (x + st.w) / st.w;          /* quanta parte dello schermo copre il foglio */
   st.card.style.transform = `translate3d(${x}px,0,0)`;
   st.dim.style.opacity = (0.26 * cover).toFixed(3);
@@ -1027,7 +1028,7 @@ function cardSet(st, x) {
 }
 function cardEnd(st, commit) {
   if (st.done) return; st.done = true;
-  st.card.remove(); st.dim.remove();
+  st.card.remove(); st.dim.remove(); if (st.cu) st.cu.end();
   $('#page').style.transform = ''; $('#runHead').style.transform = ''; $('#footer').style.translate = ''; $('#footer').style.zIndex = ''; $('#ribbon').style.translate = '';
   if (st.fwd && !commit) flowTo(st.from);
   if (!st.fwd && commit) flowTo(st.to);
@@ -1048,7 +1049,7 @@ function cardAnimate(st, toX, dur, commit, then) {
 }
 function turnFx(from, to) {
   const st = cardBegin(from, to);
-  cardAnimate(st, st.fwd ? -st.w : 0, 420, true);
+  cardAnimate(st, st.fwd ? -st.w : 0, st.cu ? 900 : 420, true);
 }
 /* Dissolvenza incrociata: la pagina nuova è già sotto, la copia della vecchia svanisce sopra (nessun lampo di vuoto) */
 function fadeFx(from, to) {
@@ -1078,7 +1079,7 @@ function setPage(p, o) {
   const prevP = R.page; R.page = p;
   const flow = $('#flow'), t = `translate3d(${-p * (R.VW + R.G)}px,0,0)`;
   const fx = !o.instant && !o.quiet && S.mode === 'paged' && Math.abs(p - prevP) === 1 && !reduceMotion();
-  if (fx && S.turn === 'sfoglia') turnFx(prevP, p);
+  if (fx && (S.turn === 'sfoglia' || S.turn === 'curl')) turnFx(prevP, p);
   else if (fx && S.turn === 'dissolvi') fadeFx(prevP, p);
   else if (o.instant || (fx && S.turn === 'nessuno') || (!o.quiet && S.turn === 'nessuno' && S.mode === 'paged')) { flow.style.transition = 'none'; flow.style.transform = t; void flow.offsetWidth; flow.style.transition = ''; }
   else flow.style.transform = t;
@@ -1469,7 +1470,6 @@ function toggleBookmark() {
     R.rec.bookmarks.push({ id: uid(), spine: R.spine, off: s, label: R.ch.text.slice(s, s + 110).replace(/\s+/g, ' ').trim() || 'Pagina', ts: Date.now() });
   }
   queueSave(); updateChrome(true);
-  toast(ex ? 'Segnalibro rimosso' : 'Segnalibro aggiunto', 1400);
 }
 
 /* ---- pannello laterale: indice, ricerca, segnalibri, note ---- */
@@ -1561,7 +1561,7 @@ function buildAa() {
     <button data-cyc="margin"><span class="k">Margini</span><span class="v">${MARGIN_NAMES[S.margin] || 'Medi'}</span></button>
     <button data-cyc="justify"><span class="k">Giustif.</span><span class="v">${S.justify ? 'Sì' : 'No'}</span></button>
   </div>
-  <div class="aa-sec"><div class="sect">Effetto pagina</div>${seg('turn', [['sfoglia', 'Libro'], ['scorri', 'Scorri'], ['dissolvi', 'Dissolvi'], ['nessuno', 'Nessuno']])}</div>
+  <div class="aa-sec"><div class="sect">Effetto pagina</div>${seg('turn', [['sfoglia', 'Libro'], ['curl', 'Curl 3D'], ['scorri', 'Scorri'], ['dissolvi', 'Dissolvi'], ['nessuno', 'Nessuno']])}</div>
   <details class="more"${keepOpen ? ' open' : ''}><summary>Altre impostazioni</summary>
     <div class="aa-sec"><div class="sect">Disposizione</div>${seg('mode', [['paged', 'Pagine'], ['scroll', 'Scorrimento']])}</div>
     <div class="aa-sec"><div class="sect">Doppia pagina (schermi larghi)</div>${seg('spread', [['auto', 'Automatica'], ['single', 'Singola']])}</div>
@@ -1773,7 +1773,7 @@ function bindReader() {
     }
   });
   let tx = 0, ty = 0, tt = 0, drag = null, lastX = 0, lastT = 0, vx = 0, swiped = false;
-  const canDrag = () => S.mode === 'paged' && S.turn === 'sfoglia' && !reduceMotion() && !R.busy && R.ch;
+  const canDrag = () => S.mode === 'paged' && (S.turn === 'sfoglia' || S.turn === 'curl') && !reduceMotion() && !R.busy && R.ch;
   pg.addEventListener('touchstart', e => {
     const t = e.changedTouches[0]; tx = lastX = t.clientX; ty = t.clientY; tt = lastT = Date.now(); vx = 0; swiped = false;
     stopFx();
@@ -1892,4 +1892,8 @@ async function boot() {
   if (!books.length && !S.demoDone) await addDemo();
   window.__goread = { R, S, get books() { return books; }, openReader, next, prev, footerText, chapInfo };
 }
+/* niente zoom: pizzico, doppio tocco, gesti Safari e Ctrl+rotellina */
+['gesturestart','gesturechange','gestureend'].forEach(t => document.addEventListener(t, e => e.preventDefault()));
+document.addEventListener('touchmove', e => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive: false });
+document.addEventListener('wheel', e => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
 boot();
