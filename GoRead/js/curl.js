@@ -1,8 +1,10 @@
-/* GoRead · Curl 3D
-   Il foglio si arrotola su un cilindro (a cono, con la piega che segue il dito), come in Google Play Libri.
-   La parte ancora piatta resta la copia DOM della pagina, ritagliata da un contenitore ruotato lungo la piega
-   (solo trasformazioni: nessun ridisegno del testo a ogni frame). WebGL disegna soltanto rotolo, retro e ombre.
-   Il contesto WebGL è creato una volta sola e riscaldato in anticipo: niente scatti all'inizio del giro. */
+/* GoRead · PageCurl (porting WebGL per browser)
+   Adattamento per il lettore web ispirato al modello d'interazione di
+   oleksandrbalan/pagecurl: piega guidata dal trascinamento, retro del foglio,
+   ombra configurata e completamento/cancellazione del gesto.
+   La libreria originale è per Jetpack Compose/Kotlin e non viene importata qui.
+   Il testo resta DOM (nitido e selezionabile); WebGL disegna solo la geometria
+   della piega e le ombre. Il contesto viene creato una volta e preriscaldato. */
 (function () {
   const VS = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
   const FS = `precision highp float;
@@ -65,7 +67,7 @@ void main(){
     if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
     gl.viewport(0, 0, pw, ph);
     const m = (getComputedStyle(card).backgroundColor.match(/[\d.]+/g) || [246, 240, 228]).map(Number);
-    const R = Math.max(24, Math.min(58, W * .075)), P = [[0, 0], [W, 0], [W, H], [0, H]], D = Math.ceil(Math.hypot(W, H));
+    const R = Math.max(28, Math.min(66, W * .085)), P = [[0, 0], [W, 0], [W, H], [0, H]], D = Math.ceil(Math.hypot(W, H));
     gl.uniform2f(U.uRes, W, H); gl.uniform1f(U.uDpr, dpr); gl.uniform3f(U.uPaper, m[0] / 255, m[1] / 255, m[2] / 255); gl.uniform1f(U.uR, R);
 
     /* contenitore ruotato che fa da «forbice» lungo la piega */
@@ -80,11 +82,17 @@ void main(){
       top: rd.getBoundingClientRect().top,
       set(c) {
         /* la piega si inclina verso il dito (o dall'angolo basso nel tocco semplice) */
-        const ty = this.ty == null ? H * (.92 - .5 * c) : this.ty, want = Math.max(-.62, Math.min(.62, (ty / H - .5) * 1.5));
-        ang += (want - ang) * .3;
+        const ty = this.ty == null ? H * (.92 - .5 * c) : this.ty;
+        /* La linea di piega si orienta verso il punto di presa, con inerzia
+           per evitare tremolii durante il drag su touchscreen. */
+        const want = Math.max(-.72, Math.min(.72, (ty / H - .5) * 1.75));
+        ang += (want - ang) * .34;
         const N = [Math.cos(ang), Math.sin(ang)], qs = P.map(c2 => c2[0] * N[0] + c2[1] * N[1]);
         const qmax = Math.max(...qs), qmin = Math.min(...qs), qEnd = (qmin + qmax) / 2 - Math.PI * R / 2 - R * 1.4;
-        const q = qmax - c * (qmax - qEnd);
+        /* La piega accelera all'inizio e rallenta vicino al rilascio, come
+           un foglio reale che oppone resistenza prima di distendersi. */
+        const progress = c * c * (3 - 2 * c);
+        const q = qmax - progress * (qmax - qEnd);
         outer.style.transform = `rotate(${ang}rad) translate(${(q - 2 * D).toFixed(2)}px,${-D}px)`;
         inner.style.transform = `translate(${(2 * D - q).toFixed(2)}px,${D}px) rotate(${-ang}rad)`;
         gl.uniform2f(U.uN, N[0], N[1]); gl.uniform1f(U.uMax, qmax); gl.uniform1f(U.uQ, q);

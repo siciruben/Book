@@ -56,3 +56,8 @@ I font (Roboto, Literata, Newsreader, Source Serif, Atkinson Hyperlegible) vengo
 ## Licenza
 
 MIT, vedi [LICENSE](LICENSE). JSZip è distribuito con la propria licenza.
+
+
+## Page curl
+
+See [PAGECURL_PORT.md](PAGECURL_PORT.md) for notes on the browser-side PageCurl adaptation and upstream attribution.
