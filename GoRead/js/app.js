@@ -56,7 +56,7 @@ const HLC = { giallo: '#ffd60a', verde: '#34c759', azzurro: '#0a84ff', rosa: '#f
 let toastT;
 function toast(msg, ms = 2600) {
   const t = $('#toast');
-  t.textContent = msg; t.classList.add('on');
+  const sp = document.createElement('span'); sp.textContent = msg; t.replaceChildren(sp); t.classList.add('on');
   clearTimeout(toastT);
   if (ms) toastT = setTimeout(() => t.classList.remove('on'), ms);
 }
@@ -788,7 +788,7 @@ function bindBookPage() {
 /* ======================= lettore ======================= */
 const R = {
   rec: null, book: null, spine: 0, ch: null, page: 0, pages: 1, cols: 1, VW: 0, VH: 0, W: 0, G: 48, ncols: 1, starts: [0],
-  off: 0, Gpos: 0, token: 0, busy: false, chrome: true, lastG: null, lastT: 0, skip: true, cpp: 1800, tab: 'toc',
+  off: 0, Gpos: 0, token: 0, busy: false, chrome: true, lastG: null, lastT: 0, skip: true, cpp: 1800, tab: 'toc', pc: null, pcTok: 0,
   searchQ: '', stok: 0, sel: null, back: null, lastAct: 0, tc: 0, wheelT: 0, rw: 0, rh: 0, dragging: false, hlId: null
 };
 const curFont = () => FONTS.find(f => f.id === S.font) || FONTS[0];
@@ -841,7 +841,7 @@ async function closeReader() {
   hideBars();
   await saveNow(); saveSNow();
   if (R.book) R.book.dispose();
-  R.book = null; R.ch = null; R.rec = null;
+  R.pcTok++; R.pc = null; R.book = null; R.ch = null; R.rec = null;
   $('#reader').hidden = true; $('#library').hidden = false;
   $('#sheetHost').removeAttribute('data-rt');
   $$('#sheetHost .sheet-wrap').forEach(s => s.close());
@@ -911,6 +911,7 @@ async function layout(target) {
     R.starts = computeColStarts();
     if (R.ch.chars > 600 && R.pages > 1) { R.cpp = R.ch.chars / R.pages; if (R.rec) R.rec.cpp = Math.round(R.cpp); }
     flow.style.transition = '';
+    pcSetup();
   } else {
     ['height', 'width', 'columnCount', 'columnGap', 'columnFill', 'transform'].forEach(k => { flow.style[k] = ''; });
     R.ncols = 1; R.pages = 1; R.starts = [0]; R.cpp = 2400;
@@ -1143,16 +1144,90 @@ function wordsBetween(a, b) {
 }
 const minutesBetween = (a, b) => wordsBetween(a, b) / S.wpm;
 const plur = (n, one, many) => `${nf(n)} ${n === 1 ? one : many}`;
-/* pagine = "fogli" ancora da girare; stima basata sulla lunghezza media delle pagine del capitolo aperto */
-function pagesLeft(from, to) { return Math.max(0, Math.ceil((to - from) / R.cpp) - 1); }
+/* ---- conteggio pagine esatto ----
+   Il capitolo aperto è misurato davvero (R.ncols). Gli altri capitoli vengono impaginati in sottofondo, fuori schermo, con le stesse impostazioni
+   (cache salvata nel libro per ogni combinazione di schermo/carattere/margini). Finché un capitolo non è misurato se ne stima la lunghezza
+   con la media delle colonne per carattere dei capitoli già noti: il numero cambia solo quando arriva una misura, mai a ogni giro pagina. */
+function pcKey() {
+  const f = $('#flow'), cs = getComputedStyle(f);
+  return [R.VW, R.VH, R.cols, Math.round(R.G), cs.fontSize, cs.lineHeight, cs.fontFamily, f.className.replace(/\bpaged\b/, '').trim(), S.publisher ? 1 : 0].join('|');
+}
+function pcRatio() {
+  const r = R.rec, n = R.pc.n; let c = 0, k = 0;
+  for (let i = 0; i < n.length; i++) if (n[i] != null) { c += n[i]; k += r.spineChars[i]; }
+  return k ? c / k : 1 / (R.cpp || 1800);
+}
+function pageInfo() {
+  const r = R.rec;
+  if (S.mode !== 'paged' || !R.pc || R.pc.n.length !== r.spineChars.length) {
+    const cpp = r.cpp || 1800, G = R.Gpos, tot = Math.max(1, Math.ceil(r.totalChars / cpp));
+    const left = n => Math.max(0, Math.ceil(n / cpp) - 1);
+    const info = chapInfo(G);
+    return { cur: Math.min(tot, Math.floor(G / cpp) + 1), total: tot, leftCh: left(info.end - G), leftBook: left(r.totalChars - G) };
+  }
+  const ratio = pcRatio(), n = R.pc.n, cnt = i => n[i] != null ? n[i] : Math.max(1, Math.round(r.spineChars[i] * ratio));
+  let before = 0, after = 0;
+  for (let i = 0; i < n.length; i++) { if (i < R.spine) before += cnt(i); else if (i > R.spine) after += cnt(i); }
+  const total = before + R.ncols + after;
+  const leftCh = Math.max(0, R.ncols - (R.page + 1) * R.cols);
+  return { cur: Math.min(total, before + R.page * R.cols + 1), total, leftCh, leftBook: leftCh + after };
+}
+async function pcMeasure(i, host) {
+  const f = $('#flow'), cs = getComputedStyle(f), ch = await R.book.chapter(i);
+  const m = document.createElement('div');
+  m.className = 'flow-snap ' + f.className;
+  Object.assign(m.style, { position: 'absolute', left: '0', top: '0', transition: 'none', opacity: 1, transform: 'none', height: R.VH + 'px', width: R.VW + 'px', columnCount: R.cols, columnGap: R.G + 'px', columnFill: 'auto', fontSize: cs.fontSize, lineHeight: cs.lineHeight, fontFamily: cs.fontFamily });
+  m.append(...ch.root.cloneNode(true).childNodes);
+  host.append(m);
+  m.querySelectorAll('p').forEach(p => { const a = getComputedStyle(p).textAlign; if (a === 'center' || a === 'right' || a === 'end') p.style.textIndent = '0'; });
+  await waitImages(m);
+  const c = Math.max(1, Math.round((m.scrollWidth + R.G) / (R.W + R.G)));
+  m.remove();
+  return c;
+}
+async function pcRun() {
+  const tok = ++R.pcTok, pc = R.pc, rd = $('#reader'), pg = $('#page');
+  if (!pc.n.some(v => v == null)) return;
+  const host = mk('pc-measure');
+  host.style.setProperty('--ph', pg.style.getPropertyValue('--ph'));
+  const a = rd.getBoundingClientRect(), b = pg.getBoundingClientRect();
+  Object.assign(host.style, { left: (b.left - a.left) + 'px', top: (b.top - a.top) + 'px', width: b.width + 'px', height: b.height + 'px' });
+  rd.append(host);
+  try {
+    const order = pc.n.map((_, i) => i).sort((x, y) => Math.abs(x - R.spine) - Math.abs(y - R.spine));
+    for (const i of order) {
+      if (tok !== R.pcTok) return;
+      if (pc.n[i] != null) continue;
+      while (R.fx || R.busy || R.dragging) { await sleep(150); if (tok !== R.pcTok) return; }
+      let c = null;
+      try { c = await pcMeasure(i, host); } catch (e) { console.error(e); }
+      if (tok !== R.pcTok) return;
+      if (c) pc.n[i] = c;
+      await sleep(20);
+    }
+    const tot = pc.n.reduce((x, y) => x + (y || 0), 0);
+    if (tot > 0 && R.rec) R.rec.cpp = Math.round(R.rec.totalChars / tot);
+    queueSave(); updateChrome();
+  } finally { host.remove(); }
+}
+function pcSetup() {
+  const r = R.rec, key = pcKey(), N = r.spineChars.length;
+  if (!R.pc || R.pc.key !== key || R.pc.n.length !== N) {
+    const saved = r.pc && r.pc.key === key && r.pc.n && r.pc.n.length === N ? r.pc.n.slice() : new Array(N).fill(null);
+    R.pc = { key, n: saved };
+  }
+  R.pc.n[R.spine] = R.ncols;
+  r.pc = R.pc;
+  pcRun();
+}
 function footerText(info, G) {
   const r = R.rec;
   switch (S.footer) {
     case 0: { const m = minutesBetween(G, info.end); return m < 0.5 ? 'Meno di un minuto alla fine del capitolo' : `Mancano ${fmtMin(m)} alla fine del capitolo`; }
-    case 1: { const n = pagesLeft(G, info.end); return n === 0 ? 'Ultima pagina del capitolo' : (n === 1 ? 'Manca 1 pagina' : `Mancano ${nf(n)} pagine`) + ' alla fine del capitolo'; }
-    case 2: { const n = pagesLeft(G, r.totalChars); return n === 0 ? 'Ultima pagina del libro' : (n === 1 ? 'Manca 1 pagina' : `Mancano ${nf(n)} pagine`) + ' alla fine del libro'; }
+    case 1: { const n = pageInfo().leftCh; return n === 0 ? 'Ultima pagina del capitolo' : (n === 1 ? 'Manca 1 pagina' : `Mancano ${nf(n)} pagine`) + ' alla fine del capitolo'; }
+    case 2: { const n = pageInfo().leftBook; return n === 0 ? 'Ultima pagina del libro' : (n === 1 ? 'Manca 1 pagina' : `Mancano ${nf(n)} pagine`) + ' alla fine del libro'; }
     case 3: { const m = minutesBetween(G, r.totalChars); return m < 0.5 ? 'Meno di un minuto alla fine del libro' : `Mancano ${fmtMin(m)} alla fine del libro`; }
-    case 4: { const tot = Math.max(1, Math.ceil(r.totalChars / R.cpp)); return `Pagina ${nf(Math.min(tot, Math.floor(G / R.cpp) + 1))} di ${nf(tot)}`; }
+    case 4: { const pi = pageInfo(); return `Pagina ${nf(pi.cur)} di ${nf(pi.total)}`; }
     default: return `${Math.round(r.progress * 100)}% letto`;
   }
 }
@@ -1194,7 +1269,8 @@ function updateChrome(animateRibbon) {
   $('#runHead').textContent = info.k < 0 ? r.title : info.label;
   $('#footer').textContent = footerText(info, G);
   if (!R.dragging) $('#scrub').value = Math.round(G / Math.max(1, r.totalChars) * 1000);
-  $('#scrubL').textContent = 'Pagina ' + nf(pageOf(r, G)) + ' di ' + nf(totalPages(r));
+  const pi = pageInfo();
+  $('#scrubL').textContent = 'Pagina ' + nf(pi.cur) + ' di ' + nf(pi.total);
   const left = minutesBetween(G, r.totalChars);
   $('#scrubR').textContent = left < 1 ? 'Meno di 1 min' : 'Mancano ' + fmtMin(left);
   $('#scrub').style.setProperty('--p', ($('#scrub').value / 10) + '%');
@@ -1267,22 +1343,38 @@ async function noteText(idx, frag) {
   const t = box.textContent.replace(/[\u21a9\u21b5\u2191]/g, '').replace(/\s+/g, ' ').trim();
   return t.length > 1500 ? '' : t;
 }
+/* l'elemento che contiene la nota di destinazione: serve per capire se un numerino cliccato è il suo "torna al testo" */
+function noteBoxOf(frag) {
+  const el = frag && $('#flow').querySelector('[data-oid="' + cssq(frag) + '"]'); if (!el) return null;
+  return /^(aside|li|p|div|section|blockquote|dd)$/i.test(el.localName) ? el : (el.closest('aside,li,p,div,dd') || el);
+}
 async function onLink(a) {
+  const np = $('#notePop');
+  /* secondo tocco sullo stesso numerino: chiude la nota */
+  if (!np.hidden && R.noteA === a) { np.hidden = true; R.noteA = null; return; }
+  np.hidden = true; R.noteA = null;
   const idx = R.book.spine.findIndex(s => s.path === a.dataset.path), frag = a.dataset.frag;
   if (idx < 0) { toast('Questo collegamento non porta a una pagina del libro'); return; }
   const small = a.dataset.note || /^[\[(]?\d{1,3}[\])]?$|^[*†‡§]+$/.test(a.textContent.trim());
+  /* sono arrivato a una nota cliccando un numerino: toccando il numerino della nota torno esattamente dove leggevo */
+  const nb = R.noteBack;
+  if (nb && small && R.spine === nb.dest.spine) {
+    const box = noteBoxOf(nb.dest.frag);
+    if (box && box.contains(a)) { R.noteBack = null; hideBack(); goPos(nb.spine, nb.off, { noBack: true }); return; }
+  }
+  const dest = { spine: idx, frag };
+  const goNote = () => { R.noteBack = small ? { spine: R.spine, off: R.off, dest } : null; return navTo(idx, frag); };
   if (small && frag) {
     const t = await noteText(idx, frag);
     if (t) {
-      const np = $('#notePop');
       np.innerHTML = `<div>${esc(t)}</div><div class="row"><button class="btn" data-x>Chiudi</button><button class="btn primary" data-g>Vai alla nota</button></div>`;
-      np.hidden = false;
-      $('[data-x]', np).onclick = () => { np.hidden = true; };
-      $('[data-g]', np).onclick = () => { np.hidden = true; navTo(idx, frag); };
+      np.hidden = false; R.noteA = a;
+      $('[data-x]', np).onclick = () => { np.hidden = true; R.noteA = null; };
+      $('[data-g]', np).onclick = () => { np.hidden = true; R.noteA = null; goNote(); };
       return;
     }
   }
-  navTo(idx, frag);
+  goNote();
 }
 
 /* ---- evidenziazioni, note, segnalibri ---- */
@@ -1642,7 +1734,7 @@ function bindReader() {
   });
   document.addEventListener('pointerdown', e => {
     if (!$('#aaPop').hidden && !e.target.closest('#aaPop,#bAa,#scrim')) closeAa();
-    if (!$('#notePop').hidden && !e.target.closest('#notePop,a[data-note]')) $('#notePop').hidden = true;
+    if (!$('#notePop').hidden && !e.target.closest('#notePop,a[data-note],a[data-path]')) { $('#notePop').hidden = true; R.noteA = null; }
   });
 
   /* cursore */
