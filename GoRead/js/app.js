@@ -810,6 +810,21 @@ function syncStatusBar(rt) {
     m.content = bg || m.dataset.app;
   });
   document.documentElement.style.backgroundColor = document.body.style.backgroundColor = bg;
+  document.documentElement.style.colorScheme = rt ? getComputedStyle($('#reader')).colorScheme : '';
+  repaintStatusBar(bg);
+}
+/* iOS 26 nelle web app ignora theme-color e rilegge il colore solo quando in cima compare o sparisce un livello. */
+let sbTimer;
+function repaintStatusBar(bg) {
+  let el = $('#sbTint');
+  if (!el) { el = document.createElement('div'); el.id = 'sbTint'; el.setAttribute('aria-hidden', 'true'); document.body.appendChild(el); }
+  clearTimeout(sbTimer);
+  el.style.display = 'none';
+  el.style.backgroundColor = bg || 'var(--bg)';
+  sbTimer = setTimeout(() => {
+    el.style.display = 'block';
+    if (!bg) sbTimer = setTimeout(() => { el.style.display = 'none'; }, 300);   /* fuori dalla lettura non serve */
+  }, 60);
 }
 /* Carica il carattere scelto prima di mostrare il testo, così non si vede quello di ripiego. */
 function loadReadingFont() {
