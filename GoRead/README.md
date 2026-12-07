@@ -1,0 +1,53 @@
+# GoRead
+
+Libreria e lettore EPUB che vive interamente nel browser: nessun server, nessun account. I libri, i segnalibri, le evidenziazioni e le statistiche restano sul tuo dispositivo (IndexedDB e localStorage).
+
+Interfaccia ispirata a Google Play Libri, con tema chiaro e scuro automatici.
+
+## Funzioni
+
+- Libreria con copertine, raccolte, ordinamento, vista a griglia o elenco
+- Effetti di sfogliamento: foglio che si gira (anche a doppia pagina), scorrimento, dissolvenza o nessuno (da «Aa»)
+- Lettore a pagine o a scorrimento, con font, dimensioni, interlinea e temi (Bianco, Seppia, Salvia, Ardesia, Notte)
+- Indice, ricerca nel libro, segnalibri, evidenziazioni e note
+- Barra di avanzamento in basso: tocca il testo per scorrere tra tempo e pagine mancanti (capitolo → libro), «Pagina X di Y» e percentuale
+- Obiettivo giornaliero di lettura e serie di giorni
+- Lettura ad alta voce
+- Funziona offline (PWA) dopo la prima visita
+
+## Usarlo
+
+Apri la pagina pubblicata con GitHub Pages, oppure in locale:
+
+```bash
+python3 -m http.server 8000
+# poi apri http://localhost:8000
+```
+
+Trascina un file `.epub` nella finestra o premi «Aggiungi libri». I libri con DRM non si possono aprire.
+
+## Pubblicare su GitHub Pages
+
+1. Crea un repository e carica tutti i file di questa cartella nel ramo `main`.
+2. In *Settings → Pages* imposta *Source* su **GitHub Actions**.
+3. Il workflow in `.github/workflows/pages.yml` pubblica il sito a ogni push.
+
+## Struttura
+
+```
+index.html          pagina e struttura
+css/style.css       stile (tema GoRead)
+js/app.js           libreria, lettore, statistiche
+js/epub.js          parser EPUB e libro di esempio
+js/vendor/          JSZip 3.10.1 (MIT / GPLv3)
+sw.js               service worker per l'uso offline
+manifest.webmanifest
+```
+
+## Note
+
+I font (Roboto, Literata, Newsreader, Source Serif, Atkinson Hyperlegible) vengono caricati da Google Fonts; senza connessione si usano i font di sistema.
+
+## Licenza
+
+MIT, vedi [LICENSE](LICENSE). JSZip è distribuito con la propria licenza.

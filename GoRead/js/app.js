@@ -1,0 +1,1396 @@
+'use strict';
+/* GoRead · libreria e lettore EPUB */
+
+/* ======================= utilità ======================= */
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const raf = () => new Promise(r => requestAnimationFrame(() => r()));
+const cssq = s => (window.CSS && CSS.escape) ? CSS.escape(s) : String(s).replace(/["\\]/g, '\\$&');
+const nf = n => Number(n).toLocaleString('it-IT');
+const ic = (d, w = 22) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const I = {
+  back: ic('<path d="M15 5l-7 7 7 7"/>'),
+  list: ic('<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>'),
+  search: ic('<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>'),
+  mark: ic('<path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z"/>'),
+  more: ic('<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>'),
+  grid: ic('<rect x="4" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2"/>'),
+  rows: ic('<rect x="4" y="5" width="16" height="5" rx="1.2"/><rect x="4" y="14" width="16" height="5" rx="1.2"/>'),
+  x: ic('<path d="M6 6l12 12M18 6 6 18"/>'),
+  play: ic('<path d="M8 5.5v13l11-6.5z" fill="currentColor"/>'),
+  pause: ic('<path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3"/>'),
+  stop: ic('<rect x="6.5" y="6.5" width="11" height="11" rx="2" fill="currentColor"/>'),
+  copy: ic('<rect x="8" y="8" width="11" height="12" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>'),
+  note: ic('<path d="M5 5h14v10l-5 5H5z"/><path d="M14 20v-5h5M8 9h8M8 12.5h4"/>'),
+  trash: ic('<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>')
+};
+const FONTS = [
+  { id: 'literata', n: 'Literata', css: "'Literata',Georgia,serif" },
+  { id: 'newsreader', n: 'Newsreader', css: "'Newsreader',Georgia,serif" },
+  { id: 'source', n: 'Source Serif', css: "'Source Serif 4',Georgia,serif" },
+  { id: 'charter', n: 'Charter', css: "Charter,'Bitstream Charter','Iowan Old Style','Palatino Linotype',Georgia,serif" },
+  { id: 'atkinson', n: 'Atkinson', css: "'Atkinson Hyperlegible',system-ui,sans-serif" },
+  { id: 'sistema', n: 'Sistema', css: "system-ui,-apple-system,'Segoe UI',sans-serif" }
+];
+const THEMES = [
+  { id: 'bianco', n: 'Bianco', bg: '#ffffff', fg: '#1b1b1d' },
+  { id: 'seppia', n: 'Seppia', bg: '#f6efdd', fg: '#43382a' },
+  { id: 'salvia', n: 'Salvia', bg: '#e4ecdf', fg: '#26332a' },
+  { id: 'ardesia', n: 'Ardesia', bg: '#2c3038', fg: '#d9dde4' },
+  { id: 'notte', n: 'Notte', bg: '#000000', fg: '#b9b9bd' }
+];
+const HLC = { giallo: '#ffd60a', verde: '#34c759', azzurro: '#0a84ff', rosa: '#ff375f', sottolinea: '#8e8e93' };
+
+let toastT;
+function toast(msg, ms = 2600) {
+  const t = $('#toast');
+  t.textContent = msg; t.classList.add('on');
+  clearTimeout(toastT);
+  if (ms) toastT = setTimeout(() => t.classList.remove('on'), ms);
+}
+function fmtMin(m) {
+  if (m < 1) return 'meno di 1 min';
+  m = Math.round(m);
+  if (m < 60) return m + ' min';
+  const h = Math.floor(m / 60), mm = m % 60;
+  return h + ' h' + (mm ? ' ' + String(mm).padStart(2, '0') + ' min' : '');
+}
+const dayKey = d => { d = d || new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+function fold(s) {
+  let o = '';
+  for (const ch of s) {
+    if (ch.length !== 1) { o += ch; continue; }
+    if (/\s/.test(ch)) { o += ' '; continue; }
+    const l = ch.toLowerCase();
+    o += l.length === 1 ? (l.normalize('NFD').charAt(0) || l) : ch;
+  }
+  return o;
+}
+
+/* ======================= impostazioni ======================= */
+const DEF = {
+  rtheme: 'auto', font: 'literata', size: 100, lh: 1.55, margin: 1, justify: false, hyphen: true, mode: 'paged', spread: 'auto', turn: 'sfoglia',
+  bright: 100, warm: 0, footer: 0, wpm: 238, wpmN: 0, wpmAuto: true, goal: 20, publisher: true, tapNav: true,
+  libView: 'grid', sort: 'recent', shelves: [], days: {}, ttsRate: 1, demoDone: false, hint: false
+};
+let S = Object.assign({}, DEF);
+try { const j = localStorage.getItem('goread.s'); if (j) S = Object.assign({}, DEF, JSON.parse(j)); } catch (e) { /* storage non disponibile */ }
+let sT;
+function saveSNow() { clearTimeout(sT); try { localStorage.setItem('goread.s', JSON.stringify(S)); } catch (e) { /* ignora */ } }
+function saveS() { clearTimeout(sT); sT = setTimeout(saveSNow, 300); }
+
+/* ======================= archivio (IndexedDB con ripiego in memoria) ======================= */
+const DB = {
+  db: null, useMem: false, mem: { books: new Map(), files: new Map() },
+  open() {
+    return new Promise((res, rej) => {
+      const rq = indexedDB.open('goread', 1);
+      rq.onupgradeneeded = () => { rq.result.createObjectStore('books', { keyPath: 'id' }); rq.result.createObjectStore('files', { keyPath: 'id' }); };
+      rq.onsuccess = () => {
+        const d = rq.result;
+        d.onclose = () => { if (this.db === d) this.db = null; };
+        d.onversionchange = () => { d.close(); if (this.db === d) this.db = null; };
+        res(d);
+      };
+      rq.onerror = () => rej(rq.error);
+      rq.onblocked = () => rej(new Error('blocked'));
+    });
+  },
+  async init() {
+    try { this.db = await this.open(); } catch (e) { this.db = null; this.useMem = true; }
+  },
+  /* Safari su iPhone chiude la connessione quando l'app va in secondo piano: si riapre e si riprova */
+  async tx(store, mode, fn) {
+    let last;
+    for (let i = 0; i < 3; i++) {
+      try {
+        if (!this.db) this.db = await this.open();
+        const db = this.db;
+        return await new Promise((res, rej) => {
+          const t = db.transaction(store, mode);
+          const r = fn(t.objectStore(store));
+          t.oncomplete = () => res(r && r.result);
+          t.onerror = () => rej(t.error);
+          t.onabort = () => rej(t.error);
+        });
+      } catch (e) { last = e; this.db = null; await sleep(120); }
+    }
+    throw last;
+  },
+  async all() { return this.useMem ? [...this.mem.books.values()] : this.tx('books', 'readonly', s => s.getAll()); },
+  async put(rec) { if (this.useMem) { this.mem.books.set(rec.id, rec); return; } return this.tx('books', 'readwrite', s => s.put(rec)); },
+  async putFile(id, buf) { if (this.useMem) { this.mem.files.set(id, buf); return; } return this.tx('files', 'readwrite', s => s.put({ id, buf })); },
+  async file(id) {
+    if (this.useMem) return this.mem.files.get(id);
+    const r = await this.tx('files', 'readonly', s => s.get(id));
+    if (!r) return null;
+    return r.buf || (r.blob ? await r.blob.arrayBuffer() : null);
+  },
+  async del(id) {
+    if (this.useMem) { this.mem.books.delete(id); this.mem.files.delete(id); return; }
+    await this.tx('books', 'readwrite', s => s.delete(id));
+    await this.tx('files', 'readwrite', s => s.delete(id));
+  }
+};
+
+/* ======================= finestre modali ======================= */
+function openSheet(title, html, cls) {
+  const host = $('#sheetHost');
+  const el = document.createElement('div');
+  el.className = 'sheet-wrap';
+  el.innerHTML = `<div class="backdrop"></div><section class="sheet ${cls || ''}" role="dialog" aria-modal="true" aria-label="${esc(title)}"><header class="sheet-h"><h2>${esc(title)}</h2><button class="ib" data-close aria-label="Chiudi">${I.x}</button></header><div class="sheet-b">${html}</div></section>`;
+  host.appendChild(el);
+  host.classList.add('on');
+  el.close = () => { el.remove(); if (!host.children.length) host.classList.remove('on'); if (el.onclose) el.onclose(); };
+  $('.backdrop', el).onclick = el.close;
+  $('[data-close]', el).onclick = el.close;
+  return el;
+}
+function confirmDlg(title, msg, ok, danger) {
+  return new Promise(res => {
+    let done = false;
+    const s = openSheet(title, `<p class="muted" style="margin:0">${esc(msg)}</p><div class="row end"><button class="btn" data-no>Annulla</button><button class="btn ${danger ? 'danger' : 'primary'}" data-ok>${esc(ok || 'Conferma')}</button></div>`);
+    const fin = v => { if (done) return; done = true; s.close(); res(v); };
+    $('[data-no]', s).onclick = () => fin(false);
+    $('[data-ok]', s).onclick = () => fin(true);
+    s.onclose = () => { if (!done) { done = true; res(false); } };
+  });
+}
+function textDlg(title, value, label, multiline) {
+  return new Promise(res => {
+    let done = false;
+    const field = multiline ? `<textarea id="dlgIn" aria-label="${esc(label)}">${esc(value)}</textarea>` : `<input id="dlgIn" class="field" aria-label="${esc(label)}" value="${esc(value)}" maxlength="60">`;
+    const s = openSheet(title, `${field}<div class="row end"><button class="btn" data-no>Annulla</button><button class="btn primary" data-ok>Salva</button></div>`);
+    const inp = $('#dlgIn', s);
+    setTimeout(() => { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }, 60);
+    const fin = v => { if (done) return; done = true; s.close(); res(v); };
+    $('[data-no]', s).onclick = () => fin(null);
+    $('[data-ok]', s).onclick = () => fin(inp.value);
+    if (!multiline) inp.addEventListener('keydown', e => { if (e.key === 'Enter') fin(inp.value); });
+    s.onclose = () => { if (!done) { done = true; res(null); } };
+  });
+}
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); toast('Copiato negli appunti'); return; } catch (e) { /* ripiego */ }
+  const s = openSheet('Copia il testo', `<p class="muted" style="margin:0">La copia automatica non è disponibile: seleziona e copia da qui.</p><textarea readonly id="cpIn" style="min-height:220px">${esc(t)}</textarea>`);
+  const ta = $('#cpIn', s); ta.focus(); ta.select();
+}
+
+/* ======================= libreria ======================= */
+let books = [], libFilter = 'all', libQuery = '';
+const coverUrls = new Map();
+function prep(b) {
+  b.shelves = b.shelves || []; b.bookmarks = b.bookmarks || []; b.hl = b.hl || [];
+  let c = 0;
+  b.cum = b.spineChars.map(n => { const s = c; c += n; return s; });
+  b.toc.forEach(t => { t.g = b.cum[t.spine] + t.off; });
+  b.toc.sort((x, y) => x.g - y.g);
+  return b;
+}
+const status = b => b.finished ? 'fin' : (b.progress > 0 ? 'read' : 'want');
+const bookLeftMin = b => b.totalWords * (1 - clamp(b.progress, 0, 1)) / S.wpm;
+function coverUrl(b) {
+  if (!b.cover) return null;
+  if (!coverUrls.has(b.id)) coverUrls.set(b.id, URL.createObjectURL(b.cover));
+  return coverUrls.get(b.id);
+}
+function hue(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) % 360; return h; }
+function coverEl(b) {
+  const u = coverUrl(b);
+  if (u) return `<div class="cover"><img src="${u}" alt="" draggable="false"></div>`;
+  return `<div class="cover gen" style="--h:${hue(b.title)}"><span class="g-t">${esc(b.title)}</span><span class="g-a">${esc(b.author)}</span></div>`;
+}
+function todaySecs() { return S.days[dayKey()] || 0; }
+function streak() {
+  const goal = S.goal * 60; let n = 0; const d = new Date();
+  if ((S.days[dayKey(d)] || 0) < goal) d.setDate(d.getDate() - 1);
+  while ((S.days[dayKey(d)] || 0) >= goal) { n++; d.setDate(d.getDate() - 1); }
+  return n;
+}
+function weekBars(withLabels) {
+  const goal = S.goal * 60, vals = [], lab = ['D', 'L', 'M', 'M', 'G', 'V', 'S'];
+  for (let i = 6; i >= 0; i--) { const d = new Date(); d.setDate(d.getDate() - i); vals.push({ s: S.days[dayKey(d)] || 0, l: lab[d.getDay()] }); }
+  const mx = Math.max(goal, ...vals.map(v => v.s), 1);
+  return `<div class="week" role="img" aria-label="Minuti letti negli ultimi sette giorni">${vals.map(v => `<div><i class="${v.s >= goal ? 'on' : ''}" style="height:${Math.max(3, Math.round(v.s / mx * 100))}%"></i>${withLabels ? v.l : ''}</div>`).join('')}</div>`;
+}
+function renderHero() {
+  const cur = books.filter(b => !b.finished && b.progress > 0).sort((a, b) => b.opened - a.opened)[0] || books.slice().sort((a, b) => (b.opened || b.added) - (a.opened || a.added))[0];
+  let left;
+  if (cur) {
+    const p = Math.round(cur.progress * 100);
+    const lbl = cur.finished ? 'Finito' : (p === 0 ? fmtMin(cur.totalWords / S.wpm) + ' di lettura' : fmtMin(bookLeftMin(cur)) + ' alla fine');
+    left = `<article class="panel cont" data-open="${cur.id}" style="cursor:pointer">${coverEl(cur)}<div class="cont-b"><div class="eyebrow">${p > 0 && !cur.finished ? 'Continua a leggere' : (cur.finished ? 'Letto di recente' : 'Da cominciare')}</div><h2 class="cont-t">${esc(cur.title)}</h2><div class="cont-a">${esc(cur.author)}</div><div class="cont-f"><div class="pbar"><i style="width:${p}%"></i></div><div class="row" style="justify-content:space-between;flex-wrap:wrap"><span class="muted">${p}% · ${lbl}</span><button class="btn primary" data-open="${cur.id}">${p > 0 ? 'Continua' : 'Leggi'}</button></div></div></div></article>`;
+  } else {
+    left = `<article class="panel cont"><div class="cont-b"><div class="eyebrow">La tua libreria</div><h2 class="cont-t">Aggiungi il primo libro</h2><div class="cont-a">Trascina un file EPUB in questa finestra, oppure scegli i file dal dispositivo.</div><div class="cont-f"><div class="row"><button class="btn primary" data-add>Aggiungi libri</button></div></div></div></article>`;
+  }
+  const secs = todaySecs(), goal = S.goal * 60, p = clamp(secs / goal, 0, 1), C = 2 * Math.PI * 32;
+  const st = streak();
+  const right = `<button class="panel goal" data-stats aria-label="Obiettivo di lettura: apri le statistiche"><div class="goal-top"><div class="ring"><svg viewBox="0 0 76 76"><circle cx="38" cy="38" r="32" fill="none" stroke="var(--surface2)" stroke-width="8"/><circle cx="38" cy="38" r="32" fill="none" stroke="var(--accent)" stroke-width="8" stroke-linecap="round" stroke-dasharray="${(p * C).toFixed(1)} ${C.toFixed(1)}"/></svg><b>${Math.floor(secs / 60)}</b></div><div><div class="eyebrow">Obiettivo di oggi</div><div class="goal-n">${Math.floor(secs / 60)} di ${S.goal} min</div><div class="muted">${st ? st + (st === 1 ? ' giorno' : ' giorni') + ' di fila' : 'Nessuna serie in corso'}</div></div></div>${weekBars(true)}</button>`;
+  $('#hero').innerHTML = left + right;
+}
+function renderTabs() {
+  const cnt = f => books.filter(b => f === 'all' ? true : f === 'read' ? status(b) === 'read' : f === 'want' ? status(b) === 'want' : f === 'fin' ? status(b) === 'fin' : (b.shelves || []).includes(f.slice(2))).length;
+  const tabs = [['all', 'Tutti'], ['read', 'In lettura'], ['want', 'Da leggere'], ['fin', 'Finiti']].concat(S.shelves.map(s => ['s:' + s.id, s.name]));
+  $('#shelfTabs').innerHTML = tabs.map(([k, n]) => `<button class="tab" data-tab="${k}" aria-current="${libFilter === k}">${esc(n)}<small>${cnt(k)}</small></button>`).join('') + `<button class="tab add" data-newshelf>+ Raccolta</button>`;
+  const sh = libFilter.startsWith('s:') ? S.shelves.find(s => s.id === libFilter.slice(2)) : null;
+  $('#shelfTools').innerHTML = sh ? `<button class="chip" data-renshelf>Rinomina</button> <button class="chip" data-delshelf>Elimina raccolta</button>` : '';
+}
+function visibleBooks() {
+  let l = books.slice();
+  const q = fold(libQuery.trim());
+  if (q) l = l.filter(b => fold(b.title + ' ' + b.author).includes(q));
+  if (libFilter === 'read' || libFilter === 'want' || libFilter === 'fin') l = l.filter(b => status(b) === libFilter);
+  else if (libFilter.startsWith('s:')) l = l.filter(b => b.shelves.includes(libFilter.slice(2)));
+  const by = {
+    recent: (a, b) => (b.opened || 0) - (a.opened || 0) || b.added - a.added,
+    title: (a, b) => a.title.localeCompare(b.title, 'it'),
+    author: (a, b) => a.author.localeCompare(b.author, 'it') || a.title.localeCompare(b.title, 'it'),
+    progress: (a, b) => b.progress - a.progress,
+    added: (a, b) => b.added - a.added
+  };
+  return l.sort(by[S.sort] || by.recent);
+}
+function renderGrid() {
+  const l = visibleBooks(), g = $('#grid');
+  g.className = 'grid' + (S.libView === 'list' ? ' list' : '');
+  $('#countLbl').textContent = l.length + (l.length === 1 ? ' libro' : ' libri');
+  g.innerHTML = l.map(b => {
+    const p = Math.round(b.progress * 100);
+    const lbl = b.finished ? '<span class="badge-fin">Finito</span>' : (p === 0 ? 'Nuovo' : p + '%' + (S.libView === 'list' ? ' · ' + fmtMin(bookLeftMin(b)) + ' alla fine' : ''));
+    return `<article class="card" data-open="${b.id}" tabindex="0" role="button" aria-label="${esc(b.title)}, ${esc(b.author)}">${coverEl(b)}<div class="meta"><div class="t">${esc(b.title)}</div><div class="a">${esc(b.author)}</div><div class="st"><span>${lbl}</span><button class="ib sm" data-menu="${b.id}" aria-label="Opzioni per ${esc(b.title)}">${I.more}</button></div></div></article>`;
+  }).join('');
+  const em = $('#emptyMsg');
+  em.hidden = l.length > 0;
+  if (!l.length) {
+    em.innerHTML = books.length ? `<h2>Nessun risultato</h2><div class="muted">Prova con un altro titolo o un'altra raccolta.</div>` : `<h2>La libreria è vuota</h2><div class="muted">Aggiungi un EPUB oppure parti dal libro di esempio.</div><div class="row"><button class="btn primary" data-add>Aggiungi libri</button><button class="btn" data-demo>Libro di esempio</button></div>`;
+  }
+}
+function renderLibrary() {
+  renderHero(); renderTabs(); renderGrid();
+  $('#btnView').innerHTML = S.libView === 'list' ? I.grid : I.rows;
+  $('#btnView').setAttribute('aria-label', S.libView === 'list' ? 'Mostra le copertine' : 'Mostra l’elenco');
+  $('#sortSel').value = S.sort;
+}
+
+/* ---- importazione ---- */
+async function shrinkCover(blob) {
+  if (!blob || blob.type === 'image/svg+xml' || blob.size < 350000) return blob;
+  try {
+    const u = URL.createObjectURL(blob);
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = u; });
+    const w = 420, h = Math.round(img.height * w / img.width);
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    c.getContext('2d').drawImage(img, 0, 0, w, h);
+    URL.revokeObjectURL(u);
+    return await new Promise(r => c.toBlob(b => r(b || blob), 'image/jpeg', 0.86));
+  } catch (e) { return blob; }
+}
+function niceErr(e) {
+  const m = String((e && e.message) || e);
+  if (/central directory|corrupt|zip|signature/i.test(m)) return 'il file non sembra un EPUB valido o è incompleto. Se è su iCloud, scaricalo prima sul dispositivo.';
+  return m;
+}
+async function readBuf(file) {
+  let buf;
+  if (file.arrayBuffer) buf = await file.arrayBuffer();
+  else buf = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = () => rej(r.error); r.readAsArrayBuffer(file); });
+  if (!buf.byteLength) throw new Error('il file è vuoto. Se è su iCloud, scaricalo prima sul dispositivo.');
+  const u = new Uint8Array(buf, 0, Math.min(4, buf.byteLength));
+  if (!(u[0] === 0x50 && u[1] === 0x4b)) {
+    /* alcuni file hanno byte superflui prima dell'archivio zip */
+    const all = new Uint8Array(buf), lim = Math.min(all.length - 4, 65536);
+    for (let i = 1; i < lim; i++) if (all[i] === 0x50 && all[i + 1] === 0x4b && all[i + 2] === 3 && all[i + 3] === 4) return buf.slice(i);
+    throw new Error('questo file non è un EPUB (non è un archivio zip).');
+  }
+  return buf;
+}
+async function importOne(buf) {
+  const book = await EPUB.load(buf);
+  const n = book.spine.length, chars = [], words = [], chapters = [];
+  for (let i = 0; i < n; i++) {
+    const ch = await book.chapter(i, { light: true });
+    chars.push(ch.chars); words.push(ch.words); chapters.push(ch);
+    if (i % 3 === 2) { toast(`Leggo «${book.meta.title}» (${i + 1}/${n})`, 0); await sleep(0); }
+  }
+  let toc = book.toc.map(t => ({ label: t.label, spine: t.spine, level: t.level, off: book.anchorOffset(chapters[t.spine].root, t.frag) }));
+  if (!toc.length) {
+    toc = chapters.map((ch, i) => {
+      if (ch.chars < 300) return null;
+      const h = ch.root.querySelector('h1,h2,h3');
+      return { label: (h && h.textContent.replace(/\s+/g, ' ').trim()) || ('Sezione ' + (i + 1)), spine: i, level: 0, off: 0 };
+    }).filter(Boolean);
+    if (!toc.length) toc = [{ label: book.meta.title, spine: 0, level: 0, off: 0 }];
+  }
+  const totalChars = chars.reduce((a, b) => a + b, 0), totalWords = words.reduce((a, b) => a + b, 0);
+  if (totalChars < 50) throw new Error('Il libro non contiene testo leggibile (potrebbe essere a layout fisso o protetto).');
+  const cover = await shrinkCover(await book.cover());
+  const rec = prep({
+    id: uid(), title: book.meta.title, author: book.meta.authors.join(', ') || 'Autore sconosciuto', lang: book.meta.lang || 'it',
+    desc: book.meta.desc, publisher: book.meta.publisher, date: book.meta.date, series: book.meta.series, cover, size: buf.byteLength,
+    added: Date.now(), opened: 0, spineChars: chars, spineWords: words, totalChars, totalWords, toc,
+    pos: { spine: 0, off: 0 }, progress: 0, readSecs: 0, finished: false, shelves: [], bookmarks: [], hl: []
+  });
+  book.dispose();
+  if (books.some(b => b.title === rec.title && b.author === rec.author && b.size === rec.size)) return 'dup';
+  await DB.putFile(rec.id, buf);
+  await DB.put(rec);
+  books.push(rec);
+  return rec;
+}
+async function importFiles(files) {
+  const list = [...files].filter(f => /\.epub$/i.test(f.name) || f.type === 'application/epub+zip');
+  if (!list.length) { toast('Scegli file con estensione .epub'); return; }
+  let ok = 0, dup = 0;
+  for (const f of list) {
+    try { toast(`Leggo «${f.name}»…`, 0); const r = await importOne(await readBuf(f)); if (r === 'dup') dup++; else ok++; }
+    catch (e) { console.error(e); toast(`Non riesco ad aprire «${f.name}»: ${niceErr(e)}`, 6500); await sleep(2500); }
+  }
+  renderLibrary();
+  if (ok || dup) toast(ok ? (ok === 1 ? 'Libro aggiunto alla libreria' : ok + ' libri aggiunti') + (dup ? ` (${dup} già presenti)` : '') : 'Questo libro è già nella libreria');
+}
+async function addDemo() {
+  try { const r = await importOne(await EPUB.demo()); if (r && r !== 'dup') toast('Ho aggiunto un libro di esempio'); }
+  catch (e) { console.error(e); }
+  S.demoDone = true; saveS(); renderLibrary();
+}
+
+/* ---- azioni sui libri ---- */
+function notesText(rec) {
+  const lab = (spine, off) => { const g = rec.cum[spine] + off; let k = -1; rec.toc.forEach((t, i) => { if (t.g <= g + 2) k = i; }); return k < 0 ? '' : rec.toc[k].label; };
+  const hl = rec.hl.slice().sort((a, b) => a.spine - b.spine || a.start - b.start);
+  const bm = rec.bookmarks.slice().sort((a, b) => a.spine - b.spine || a.off - b.off);
+  let o = `${rec.title}\n${rec.author}\n`;
+  if (hl.length) o += '\nEVIDENZIAZIONI E NOTE\n' + hl.map(h => `\n«${h.text.replace(/\s+/g, ' ').trim()}»\n${lab(h.spine, h.start)}${h.note ? '\nNota: ' + h.note : ''}`).join('\n');
+  if (bm.length) o += '\n\nSEGNALIBRI\n' + bm.map(b => `- ${lab(b.spine, b.off)}: ${b.label}`).join('\n');
+  return o;
+}
+function infoSheet(b) {
+  const p = Math.round(b.progress * 100);
+  const s = openSheet('Informazioni', `<div class="info-head">${coverEl(b)}<div><h3 style="font:600 22px/1.15 var(--display)">${esc(b.title)}</h3><div class="muted">${esc(b.author)}</div>${b.series ? `<div class="muted">${esc(b.series)}</div>` : ''}</div></div>
+    ${b.desc ? `<p style="margin:0;max-height:140px;overflow:auto">${esc(b.desc)}</p>` : ''}
+    <div class="stat-grid"><div><span>Letto</span><b class="big">${b.finished ? 100 : p}%</b></div><div><span>Alla fine</span><b>${b.finished ? '—' : fmtMin(bookLeftMin(b))}</b></div><div><span>Tempo dedicato</span><b>${fmtMin((b.readSecs || 0) / 60)}</b></div></div>
+    <dl class="kv"><dt>Lunghezza</dt><dd>${nf(b.totalWords)} parole · circa ${fmtMin(b.totalWords / S.wpm)} di lettura</dd><dt>Evidenziazioni</dt><dd>${b.hl.length}</dd><dt>Segnalibri</dt><dd>${b.bookmarks.length}</dd>${b.publisher ? `<dt>Editore</dt><dd>${esc(b.publisher)}</dd>` : ''}${b.date ? `<dt>Data</dt><dd>${esc(b.date)}</dd>` : ''}<dt>Lingua</dt><dd>${esc(b.lang || '—')}</dd><dt>File</dt><dd>${(b.size / 1048576).toFixed(1).replace('.', ',')} MB</dd></dl>
+    <div class="row end">${(b.hl.length || b.bookmarks.length) ? '<button class="btn" data-cp>Copia note e segnalibri</button>' : ''}${$('#reader').hidden ? '<button class="btn primary" data-go>Apri</button>' : ''}</div>`);
+  const cp = $('[data-cp]', s); if (cp) cp.onclick = () => copyText(notesText(b));
+  const go = $('[data-go]', s); if (go) go.onclick = () => { s.close(); openReader(b.id); };
+}
+async function setFinished(b, v) {
+  b.finished = v;
+  if (!v && b.progress >= 0.97) { b.progress = 0; b.pos = { spine: 0, off: 0 }; }
+  if (v) b.progress = 1;
+  await DB.put(b);
+}
+function shelvesSheet(b) {
+  const draw = () => S.shelves.length ? S.shelves.map(s => `<label class="chk"><input type="checkbox" data-sh="${s.id}" ${b.shelves.includes(s.id) ? 'checked' : ''}><span>${esc(s.name)}</span></label>`).join('') : '<p class="muted" style="margin:0">Non hai ancora creato raccolte.</p>';
+  const s = openSheet('Raccolte', `<div id="shList">${draw()}</div><button class="btn" data-new>Nuova raccolta…</button>`);
+  const bind = () => $$('[data-sh]', s).forEach(c => c.onchange = async () => {
+    b.shelves = c.checked ? [...new Set([...b.shelves, c.dataset.sh])] : b.shelves.filter(x => x !== c.dataset.sh);
+    await DB.put(b); renderLibrary();
+  });
+  bind();
+  $('[data-new]', s).onclick = async () => {
+    const n = await textDlg('Nuova raccolta', '', 'Nome della raccolta');
+    if (n && n.trim()) { const sh = { id: uid(), name: n.trim() }; S.shelves.push(sh); b.shelves.push(sh.id); saveS(); await DB.put(b); s.close(); renderLibrary(); }
+  };
+}
+function bookMenu(id) {
+  const b = books.find(x => x.id === id); if (!b) return;
+  const s = openSheet(b.title, `<div class="menu"><button data-a="open">Apri</button><button data-a="info">Informazioni</button><button data-a="fin">${b.finished ? 'Segna come non letto' : 'Segna come finito'}</button><button data-a="sh">Raccolte…</button><button data-a="del" class="dng">Elimina dalla libreria</button></div>`);
+  s.addEventListener('click', async e => {
+    const a = e.target.closest('[data-a]'); if (!a) return;
+    const k = a.dataset.a; s.close();
+    if (k === 'open') openReader(id);
+    else if (k === 'info') infoSheet(b);
+    else if (k === 'fin') { await setFinished(b, !b.finished); renderLibrary(); }
+    else if (k === 'sh') shelvesSheet(b);
+    else if (k === 'del') {
+      if (await confirmDlg('Eliminare il libro?', `«${b.title}» verrà rimosso insieme a note, evidenziazioni e segnalibri.`, 'Elimina', true)) {
+        await DB.del(id); books = books.filter(x => x.id !== id);
+        if (coverUrls.has(id)) { URL.revokeObjectURL(coverUrls.get(id)); coverUrls.delete(id); }
+        renderLibrary(); toast('Libro eliminato');
+      }
+    }
+  });
+}
+function statsSheet() {
+  const secs = todaySecs(), total = Object.values(S.days).reduce((a, b) => a + b, 0), st = streak();
+  const s = openSheet('Statistiche di lettura', `<div class="stat-grid"><div><span>Oggi</span><b class="big">${Math.floor(secs / 60)}<small style="font-size:14px"> min</small></b></div><div><span>Serie</span><b class="big">${st}<small style="font-size:14px"> gg</small></b></div><div><span>In totale</span><b class="big">${Math.round(total / 3600 * 10) / 10 ? String(Math.round(total / 360) / 10).replace('.', ',') : '0'}<small style="font-size:14px"> h</small></b></div></div>
+    <div><div class="sect" style="margin-bottom:8px">Ultimi sette giorni</div>${weekBars(true)}</div>
+    <div class="rng"><label><span>Obiettivo giornaliero</span><span id="goalV">${S.goal} min</span></label><input type="range" id="goalR" min="5" max="180" step="5" value="${S.goal}"></div>
+    <p class="muted" style="margin:0;font-size:13px">Il tempo conta solo mentre un libro è aperto e stai leggendo. La serie cresce per ogni giorno in cui raggiungi l’obiettivo.</p>`);
+  $('#goalR', s).oninput = e => { S.goal = +e.target.value; $('#goalV', s).textContent = S.goal + ' min'; saveS(); if ($('#reader').hidden) renderHero(); };
+}
+function bindLibrary() {
+  $('#icLibSearch').innerHTML = I.search;
+  $('#btnAdd').onclick = () => $('#fileIn').click();
+  $('#fileIn').onchange = e => { const f = [...e.target.files]; e.target.value = ''; importFiles(f); };
+  $('#libSearch').oninput = e => { libQuery = e.target.value; renderGrid(); };
+  $('#btnView').onclick = () => { S.libView = S.libView === 'list' ? 'grid' : 'list'; saveS(); renderLibrary(); };
+  $('#sortSel').onchange = e => { S.sort = e.target.value; saveS(); renderGrid(); };
+  let lpT = null, lpDone = false;
+  const lib = $('#libScroll');
+  lib.addEventListener('click', async e => {
+    if (lpDone) { lpDone = false; return; }
+    const t = e.target;
+    const m = t.closest('[data-menu]'); if (m) { e.stopPropagation(); bookMenu(m.dataset.menu); return; }
+    const tab = t.closest('[data-tab]'); if (tab) { libFilter = tab.dataset.tab; renderTabs(); renderGrid(); return; }
+    if (t.closest('[data-add]')) { $('#fileIn').click(); return; }
+    if (t.closest('[data-demo]')) { addDemo(); return; }
+    if (t.closest('[data-stats]')) { statsSheet(); return; }
+    if (t.closest('[data-newshelf]')) {
+      const n = await textDlg('Nuova raccolta', '', 'Nome della raccolta');
+      if (n && n.trim()) { const sh = { id: uid(), name: n.trim() }; S.shelves.push(sh); libFilter = 's:' + sh.id; saveS(); renderLibrary(); }
+      return;
+    }
+    if (t.closest('[data-renshelf]')) {
+      const sh = S.shelves.find(s => s.id === libFilter.slice(2));
+      const n = sh && await textDlg('Rinomina raccolta', sh.name, 'Nome della raccolta');
+      if (n && n.trim()) { sh.name = n.trim(); saveS(); renderTabs(); }
+      return;
+    }
+    if (t.closest('[data-delshelf]')) {
+      const id = libFilter.slice(2);
+      if (await confirmDlg('Eliminare la raccolta?', 'I libri restano nella libreria.', 'Elimina', true)) {
+        S.shelves = S.shelves.filter(s => s.id !== id);
+        for (const b of books) if (b.shelves.includes(id)) { b.shelves = b.shelves.filter(x => x !== id); await DB.put(b); }
+        libFilter = 'all'; saveS(); renderLibrary();
+      }
+      return;
+    }
+    const o = t.closest('[data-open]'); if (o) openReader(o.dataset.open);
+  });
+  lib.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.card')) { e.preventDefault(); openReader(e.target.dataset.open); } });
+  lib.addEventListener('pointerdown', e => {
+    const c = e.target.closest('.card'); if (!c || e.target.closest('[data-menu]')) return;
+    lpT = setTimeout(() => { lpDone = true; bookMenu(c.dataset.open); }, 560);
+  });
+  ['pointerup', 'pointerleave', 'pointermove', 'pointercancel'].forEach(ev => lib.addEventListener(ev, () => clearTimeout(lpT)));
+  lib.addEventListener('contextmenu', e => { const c = e.target.closest('.card'); if (c) { e.preventDefault(); bookMenu(c.dataset.open); } });
+  let dragN = 0;
+  const hasFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes('Files');
+  window.addEventListener('dragenter', e => { if (!hasFiles(e) || !$('#reader').hidden) return; e.preventDefault(); dragN++; $('#dropOverlay').hidden = false; });
+  window.addEventListener('dragover', e => { if (hasFiles(e)) e.preventDefault(); });
+  window.addEventListener('dragleave', () => { dragN = Math.max(0, dragN - 1); if (!dragN) $('#dropOverlay').hidden = true; });
+  window.addEventListener('drop', e => { if (!hasFiles(e)) return; e.preventDefault(); dragN = 0; $('#dropOverlay').hidden = true; if ($('#reader').hidden) importFiles(e.dataTransfer.files); });
+}
+
+/* ======================= lettore ======================= */
+const R = {
+  rec: null, book: null, spine: 0, ch: null, page: 0, pages: 1, cols: 1, VW: 0, VH: 0, W: 0, G: 48, ncols: 1, starts: [0],
+  off: 0, Gpos: 0, token: 0, busy: false, chrome: true, lastG: null, lastT: 0, skip: true, cpp: 1800, tab: 'toc',
+  searchQ: '', stok: 0, sel: null, back: null, lastAct: 0, tc: 0, wheelT: 0, rw: 0, rh: 0, dragging: false, hlId: null
+};
+const curFont = () => FONTS.find(f => f.id === S.font) || FONTS[0];
+const resolveTheme = () => S.rtheme !== 'auto' ? S.rtheme : (matchMedia('(prefers-color-scheme: dark)').matches ? 'notte' : 'bianco');
+let saveT;
+function queueSave() { clearTimeout(saveT); saveT = setTimeout(saveNow, 700); }
+async function saveNow() { clearTimeout(saveT); if (R.rec) { try { await DB.put(R.rec); } catch (e) { console.error(e); } } }
+
+function applyPrefs() {
+  const rd = $('#reader'), rt = resolveTheme();
+  rd.dataset.rt = rt;
+  if (!rd.hidden) $('#sheetHost').dataset.rt = rt;
+  rd.style.setProperty('--rfont', curFont().css);
+  rd.style.setProperty('--rlh', S.lh);
+  const fl = $('#flow');
+  fl.classList.toggle('hy', S.hyphen); fl.classList.toggle('jus', S.justify);
+  $('#dim').style.opacity = ((100 - S.bright) / 100 * 0.8).toFixed(3);
+  $('#warm').style.opacity = (S.warm / 100 * 0.42).toFixed(3);
+}
+async function openReader(id) {
+  const rec = books.find(b => b.id === id); if (!rec) return;
+  const rd = $('#reader');
+  $('#library').hidden = true; rd.hidden = false; $('#loader').hidden = false;
+  $('#loaderTxt').textContent = 'Apro «' + rec.title + '»…';
+  try {
+    const buf = await DB.file(id);
+    if (!buf) throw new Error('il file del libro non è più disponibile');
+    R.book = await EPUB.load(buf);
+  } catch (e) {
+    console.error(e); toast('Impossibile aprire il libro: ' + niceErr(e), 5000);
+    rd.hidden = true; $('#library').hidden = false; return;
+  }
+  R.rec = rec; rec.opened = Date.now();
+  R.lastG = null; R.skip = true; R.back = null; R.searchQ = ''; R.stok++; R.rw = rd.clientWidth; R.rh = rd.clientHeight;
+  applyPrefs(); buildTicks();
+  $('#rTitle').textContent = rec.title;
+  setChrome(true);
+  await Promise.race([document.fonts.ready, sleep(1400)]);
+  await renderChapter(clamp(rec.pos.spine, 0, R.book.spine.length - 1), { off: rec.pos.off, cause: 'open' });
+  $('#loader').hidden = true;
+  clearInterval(R.tick);
+  R.tick = setInterval(tickStats, 1000);
+  R.lastAct = Date.now();
+  if (!S.hint) { S.hint = true; saveS(); toast('Tocca il centro della pagina per mostrare o nascondere i comandi', 4200); }
+}
+async function closeReader() {
+  clearInterval(R.tick); TTS.stop(); closeDrawer(); $('#aaPop').hidden = true; $('#notePop').hidden = true;
+  hideBars();
+  await saveNow(); saveSNow();
+  if (R.book) R.book.dispose();
+  R.book = null; R.ch = null; R.rec = null;
+  $('#reader').hidden = true; $('#library').hidden = false;
+  $('#sheetHost').removeAttribute('data-rt');
+  $$('#sheetHost .sheet-wrap').forEach(s => s.close());
+  renderLibrary();
+}
+function tickStats() {
+  if (!R.rec || document.hidden || Date.now() - R.lastAct > 120000) return;
+  R.rec.readSecs = (R.rec.readSecs || 0) + 1;
+  const k = dayKey(); S.days[k] = (S.days[k] || 0) + 1;
+  if (++R.tc % 20 === 0) { saveSNow(); queueSave(); }
+}
+
+/* ---- capitolo, impaginazione, posizione ---- */
+async function waitImages(root) {
+  const imgs = $$('img', root).filter(i => !i.complete);
+  if (!imgs.length) return;
+  await Promise.race([Promise.all(imgs.map(i => new Promise(r => { i.onload = i.onerror = r; }))), sleep(2500)]);
+}
+async function go(spine, target) {
+  R.busy = true;
+  try { await renderChapter(spine, target); } finally { R.busy = false; }
+}
+async function renderChapter(spine, target) {
+  const tok = ++R.token;
+  const flow = $('#flow');
+  flow.style.opacity = 0;
+  const ch = await R.book.chapter(spine);
+  if (tok !== R.token) return;
+  R.spine = spine; R.ch = ch;
+  flow.textContent = '';
+  flow.append(...ch.root.cloneNode(true).childNodes);
+  let st = $('#bookcss');
+  if (!st) { st = document.createElement('style'); st.id = 'bookcss'; document.head.appendChild(st); }
+  st.textContent = S.publisher ? ch.css : '';
+  R.rec.hl.filter(h => h.spine === spine).forEach(wrapHl);
+  /* i paragrafi centrati o a destra (frontespizi, colophon) non vanno rientrati */
+  flow.querySelectorAll('p').forEach(p => { const a = getComputedStyle(p).textAlign; if (a === 'center' || a === 'right' || a === 'end') p.style.textIndent = '0'; });
+  await waitImages(flow);
+  if (tok !== R.token) return;
+  await layout(target || {});
+}
+async function layout(target) {
+  const rd = $('#reader'), pg = $('#page'), flow = $('#flow');
+  const mxs = [10, 20, 34, 56];
+  let mx = mxs[S.margin] || 20;
+  const RW = rd.clientWidth;
+  if (RW >= 900) mx += [0, 14, 44, 90][S.margin] || 0;
+  const avail = RW - 2 * mx, paged = S.mode === 'paged';
+  const cols = paged && S.spread === 'auto' && avail >= 900 ? 2 : 1;
+  const pw = Math.min(avail, cols === 2 ? 1380 : 700);
+  rd.style.setProperty('--px', ((RW - pw) / 2) + 'px');
+  rd.style.setProperty('--pw', pw + 'px');
+  rd.style.setProperty('--rsize', ((RW < 520 ? 17 : 19) * S.size / 100).toFixed(2) + 'px');
+  pg.classList.toggle('scroll', !paged); flow.classList.toggle('paged', paged);
+  $('#scPrev').hidden = paged || R.spine === 0; $('#scNext').hidden = paged || R.spine >= R.book.spine.length - 1;
+  const VW = pg.clientWidth, VH = pg.clientHeight;
+  R.VW = VW; R.VH = VH; R.cols = cols;
+  pg.style.setProperty('--ph', Math.max(120, VH - 8) + 'px');
+  if (paged) {
+    const G = cols === 2 ? Math.round(Math.min(96, VW * 0.06)) : 48;
+    R.G = G; R.W = (VW - (cols - 1) * G) / cols;
+    Object.assign(flow.style, { height: VH + 'px', width: VW + 'px', columnCount: cols, columnGap: G + 'px', columnFill: 'auto' });
+    flow.style.transition = 'none'; flow.style.transform = 'none';
+    await raf();
+    R.ncols = Math.max(1, Math.round((flow.scrollWidth + G) / (R.W + G)));
+    R.pages = Math.ceil(R.ncols / cols);
+    R.starts = computeColStarts();
+    if (R.ch.chars > 600 && R.pages > 1) R.cpp = R.ch.chars / R.pages;
+    flow.style.transition = '';
+  } else {
+    ['height', 'width', 'columnCount', 'columnGap', 'columnFill', 'transform'].forEach(k => { flow.style[k] = ''; });
+    R.ncols = 1; R.pages = 1; R.starts = [0]; R.cpp = 2400;
+    await raf();
+  }
+  let off = 0;
+  if (target.frag != null) off = anchorOff(flow, target.frag);
+  else if (target.off != null) off = target.off;
+  if (paged) {
+    const p = target.page === 'last' ? R.pages - 1 : target.page === 'first' ? 0 : pageOfOff(off);
+    setPage(p, { instant: true, quiet: true });
+  } else if (target.page === 'last') pg.scrollTop = pg.scrollHeight;
+  else if (target.page === 'first') pg.scrollTop = 0;
+  else scrollToOff(off);
+  if (target.cause === 'layout' || target.cause === 'jump' || target.cause === 'open') R.skip = true;
+  flow.style.opacity = 1;
+  onPos(target.cause || 'jump');
+}
+function computeColStarts() {
+  const flow = $('#flow'), fl = flow.getBoundingClientRect().left, cw = R.W + R.G, n = R.ncols;
+  const starts = new Array(n).fill(null), rg = document.createRange();
+  const colOf = r => clamp(Math.floor((r.left - fl + 1) / cw), 0, n - 1);
+  const colAt = (t, i, len) => {
+    for (let k = i; k < len; k++) {
+      rg.setStart(t, k); rg.setEnd(t, k + 1);
+      const r = rg.getClientRects()[0];
+      if (r && r.width > 0.1) return { c: colOf(r), k };
+    }
+    return null;
+  };
+  const tw = document.createTreeWalker(flow, NodeFilter.SHOW_TEXT);
+  let off = 0, node;
+  while ((node = tw.nextNode())) {
+    const len = node.data.length, base = off; off += len;
+    if (!len) continue;
+    const a = colAt(node, 0, len); if (!a) continue;
+    let z = null;
+    for (let k = len - 1; k >= a.k; k--) {
+      rg.setStart(node, k); rg.setEnd(node, k + 1);
+      const r = rg.getClientRects()[0];
+      if (r && r.width > 0.1) { z = { c: colOf(r), k }; break; }
+    }
+    if (!z) z = a;
+    if (starts[a.c] == null) starts[a.c] = base + a.k;
+    for (let c = a.c + 1; c <= z.c; c++) {
+      if (starts[c] != null) continue;
+      let lo = a.k, hi = z.k;
+      while (lo < hi) { const mid = (lo + hi) >> 1; const m = colAt(node, mid, len); if (m && m.c >= c) hi = mid; else lo = mid + 1; }
+      const m = colAt(node, lo, len);
+      starts[c] = base + (m ? m.k : lo);
+    }
+  }
+  if (starts[0] == null) starts[0] = 0;
+  for (let c = 1; c < n; c++) starts[c] = Math.max(starts[c] == null ? starts[c - 1] : starts[c], starts[c - 1]);
+  return starts;
+}
+function pageOfOff(off) {
+  const s = R.starts; let lo = 0, hi = s.length - 1;
+  while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (s[mid] <= off) lo = mid; else hi = mid - 1; }
+  return Math.floor(lo / R.cols);
+}
+const pageStart = p => R.starts[Math.min(p * R.cols, R.ncols - 1)] || 0;
+const pageEnd = p => { const j = (p + 1) * R.cols; return j < R.ncols ? R.starts[j] : R.ch.chars; };
+/* ---- effetti di sfogliamento ---- */
+const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+const FX_EASE = 'cubic-bezier(.5,.06,.28,.98)';
+function stopFx() { if (R.fx) { const f = R.fx; R.fx = null; f(); } }
+/* copia della pagina visibile: una faccia di carta ritagliata sulla metà (o sull'intera pagina) richiesta */
+function paperFace(pageIdx, x, w) {
+  const flow = $('#flow'), face = document.createElement('div');
+  face.className = 'pf';
+  Object.assign(face.style, { left: x + 'px', width: w + 'px' });
+  const c = flow.cloneNode(true);
+  c.removeAttribute('id'); c.className = 'flow-snap ' + flow.className;
+  Object.assign(c.style, { transition: 'none', opacity: 1, transform: `translate3d(${-pageIdx * (R.VW + R.G) - x}px,0,0)` });
+  face.appendChild(c);
+  return face;
+}
+function turnFx(from, to) {
+  const pg = $('#page'), flow = $('#flow'), fwd = to > from, spread = R.cols === 2, VW = R.VW, G = R.G, half = VW / 2;
+  const t = n => `translate3d(${-n * (VW + G)}px,0,0)`;
+  const layer = document.createElement('div'); layer.className = 'pf-layer';
+  const kill = () => { layer.remove(); };
+  const dur = spread ? 620 : 520;
+  let anims = [];
+  if (!spread) {
+    /* pagina singola: il foglio ruota sul margine sinistro */
+    const f = paperFace(fwd ? from : to, 0, VW);
+    f.style.transformOrigin = '0 50%'; f.style.zIndex = 2;
+    const sh = document.createElement('i'); sh.className = 'pf-sh'; f.appendChild(sh);
+    const cast = document.createElement('i'); cast.className = 'pf-cast'; cast.style.cssText = 'left:0;width:100%';
+    layer.append(cast, f); pg.appendChild(layer);
+    const a = fwd ? ['perspective(2200px) rotateY(0deg)', 'perspective(2200px) rotateY(-92deg)'] : ['perspective(2200px) rotateY(-92deg)', 'perspective(2200px) rotateY(0deg)'];
+    if (fwd) { flow.style.transition = 'none'; flow.style.transform = t(to); void flow.offsetWidth; flow.style.transition = ''; }
+    anims.push(f.animate({ transform: a }, { duration: dur, easing: FX_EASE, fill: 'both' }));
+    anims.push(sh.animate({ opacity: fwd ? [0, .55] : [.55, 0] }, { duration: dur, easing: FX_EASE, fill: 'both' }));
+    anims.push(cast.animate({ opacity: fwd ? [.35, 0] : [0, .35] }, { duration: dur, easing: FX_EASE, fill: 'both' }));
+    var done = () => { if (!fwd) { flow.style.transition = 'none'; flow.style.transform = t(to); void flow.offsetWidth; flow.style.transition = ''; } };
+  } else {
+    /* doppia pagina: il foglio destro si ribalta attorno al dorso e atterra a sinistra (o il contrario) */
+    const stat = paperFace(fwd ? from : from, 0, half); /* metà sinistra vecchia */
+    const statR = paperFace(from, half, half);          /* metà destra vecchia */
+    const flip = document.createElement('div'); flip.className = 'pf flip'; Object.assign(flip.style, { left: half + 'px', width: half + 'px', transformOrigin: '0 50%', zIndex: 3 });
+    const front = paperFace(fwd ? from : to, half, half); front.className = 'pf face'; front.style.left = '0'; front.style.backfaceVisibility = 'hidden';
+    const back = paperFace(fwd ? to : from, 0, half); back.className = 'pf face back'; back.style.left = '0'; back.style.transform = 'rotateY(180deg)'; back.style.backfaceVisibility = 'hidden';
+    const shF = document.createElement('i'); shF.className = 'pf-sh'; front.appendChild(shF);
+    const shB = document.createElement('i'); shB.className = 'pf-sh rev'; back.appendChild(shB);
+    flip.append(front, back);
+    const castR = document.createElement('i'); castR.className = 'pf-cast r'; castR.style.cssText = `left:${half}px;width:${half}px`;
+    layer.append(fwd ? stat : statR, castR, flip);
+    stat.style.zIndex = statR.style.zIndex = 1;
+    pg.appendChild(layer);
+    flow.style.transition = 'none'; flow.style.transform = t(to); void flow.offsetWidth; flow.style.transition = '';
+    const a = fwd ? ['perspective(2600px) rotateY(0deg)', 'perspective(2600px) rotateY(-180deg)'] : ['perspective(2600px) rotateY(-180deg)', 'perspective(2600px) rotateY(0deg)'];
+    anims.push(flip.animate({ transform: a }, { duration: dur, easing: FX_EASE, fill: 'both' }));
+    anims.push(shF.animate({ opacity: fwd ? [0, .5, .5] : [.5, .5, 0] }, { duration: dur, easing: 'linear', fill: 'both' }));
+    anims.push(shB.animate({ opacity: fwd ? [.5, .5, 0] : [0, .5, .5] }, { duration: dur, easing: 'linear', fill: 'both' }));
+    var done = null;
+  }
+  return new Promise(res => {
+    let fin = false;
+    const end = () => { if (fin) return; fin = true; anims.forEach(x => { try { x.cancel(); } catch (e) { /* ok */ } }); if (done) done(); kill(); res(); };
+    R.fx = end;
+    anims[0].onfinish = () => { if (R.fx === end) R.fx = null; end(); };
+  });
+}
+function fadeFx(to) {
+  const flow = $('#flow');
+  flow.style.transition = 'none'; flow.style.transform = `translate3d(${-to * (R.VW + R.G)}px,0,0)`; flow.style.opacity = 0; void flow.offsetWidth;
+  const a = flow.animate({ opacity: [0, 1] }, { duration: 260, easing: 'ease-out' });
+  const end = () => { try { a.cancel(); } catch (e) { /* ok */ } flow.style.opacity = 1; flow.style.transition = ''; };
+  R.fx = end; a.onfinish = () => { if (R.fx === end) R.fx = null; end(); };
+}
+function setPage(p, o) {
+  o = o || {};
+  stopFx();
+  p = clamp(p, 0, R.pages - 1);
+  const prevP = R.page; R.page = p;
+  const flow = $('#flow'), t = `translate3d(${-p * (R.VW + R.G)}px,0,0)`;
+  const fx = !o.instant && !o.quiet && S.mode === 'paged' && Math.abs(p - prevP) === 1 && !reduceMotion();
+  if (fx && S.turn === 'sfoglia') turnFx(prevP, p);
+  else if (fx && S.turn === 'dissolvi') fadeFx(p);
+  else if (o.instant || (fx && S.turn === 'nessuno') || (!o.quiet && S.turn === 'nessuno' && S.mode === 'paged')) { flow.style.transition = 'none'; flow.style.transform = t; void flow.offsetWidth; flow.style.transition = ''; }
+  else flow.style.transform = t;
+  if (!o.quiet) onPos('turn');
+}
+function offsetBefore(node, o) {
+  const r = document.createRange();
+  r.setStart($('#flow'), 0); r.setEnd(node, o);
+  return r.toString().length;
+}
+function scrollTopOff() {
+  const pg = $('#page'), flow = $('#flow');
+  if (pg.scrollTop < 4) return 0;
+  const pr = pg.getBoundingClientRect(), x = pr.left + pr.width / 2;
+  for (const dy of [8, 20, 40, 70]) {
+    const y = pr.top + dy; let n = null, o = 0;
+    if (document.caretPositionFromPoint) { const p = document.caretPositionFromPoint(x, y); if (p) { n = p.offsetNode; o = p.offset; } }
+    else if (document.caretRangeFromPoint) { const r = document.caretRangeFromPoint(x, y); if (r) { n = r.startContainer; o = r.startOffset; } }
+    if (n && flow.contains(n)) return offsetBefore(n, o);
+  }
+  return R.off;
+}
+function posAt(off) {
+  const tw = document.createTreeWalker($('#flow'), NodeFilter.SHOW_TEXT);
+  let pos = 0, n, last = null;
+  while ((n = tw.nextNode())) { const l = n.data.length; if (off < pos + l) return { node: n, o: off - pos }; pos += l; last = n; }
+  return last ? { node: last, o: last.data.length } : null;
+}
+function scrollToOff(off) {
+  const pg = $('#page'), p = posAt(off);
+  if (!p || off <= 0) { pg.scrollTop = 0; return; }
+  const rg = document.createRange();
+  rg.setStart(p.node, p.o); rg.setEnd(p.node, Math.min(p.node.data.length, p.o + 1));
+  const r = rg.getBoundingClientRect();
+  pg.scrollTop = pg.scrollTop + (r.top - pg.getBoundingClientRect().top) - 6;
+}
+function anchorOff(root, frag) {
+  if (!frag) return 0;
+  const el = root.querySelector('[data-oid="' + cssq(frag) + '"]'); if (!el) return 0;
+  const r = document.createRange(); r.setStart(root, 0); r.setEndBefore(el);
+  return r.toString().length;
+}
+const currentOff = () => S.mode === 'paged' ? pageStart(R.page) : scrollTopOff();
+const visStart = () => S.mode === 'paged' ? pageStart(R.page) : R.off;
+const visEnd = () => S.mode === 'paged' ? pageEnd(R.page) : Math.min(R.ch.chars, R.off + 1400);
+
+/* ---- tempo, capitoli, avanzamento ---- */
+function chapInfo(G) {
+  const t = R.rec.toc; let k = -1;
+  for (let i = 0; i < t.length; i++) { if (t[i].g <= G + 2) k = i; else break; }
+  const start = k < 0 ? 0 : t[k].g;
+  const end = k + 1 < t.length ? t[k + 1].g : R.rec.totalChars;
+  return { k, start, end, label: k < 0 ? 'Inizio' : t[k].label };
+}
+function wordsBetween(a, b) {
+  const r = R.rec; let w = 0;
+  for (let i = 0; i < r.spineChars.length; i++) {
+    const s = r.cum[i], e = s + r.spineChars[i];
+    if (e <= a) continue; if (s >= b) break;
+    w += (Math.min(b, e) - Math.max(a, s)) * (r.spineWords[i] / Math.max(1, r.spineChars[i]));
+  }
+  return w;
+}
+const minutesBetween = (a, b) => wordsBetween(a, b) / S.wpm;
+const plur = (n, one, many) => `${nf(n)} ${n === 1 ? one : many}`;
+/* pagine = "fogli" ancora da girare; stima basata sulla lunghezza media delle pagine del capitolo aperto */
+function pagesLeft(from, to) { return Math.max(0, Math.ceil((to - from) / R.cpp) - 1); }
+function footerText(info, G) {
+  const r = R.rec;
+  switch (S.footer) {
+    case 0: { const m = minutesBetween(G, info.end); return m < 0.5 ? 'Meno di un minuto alla fine del capitolo' : `Mancano ${fmtMin(m)} alla fine del capitolo`; }
+    case 1: { const n = pagesLeft(G, info.end); return n === 0 ? 'Ultima pagina del capitolo' : (n === 1 ? 'Manca 1 pagina' : `Mancano ${nf(n)} pagine`) + ' alla fine del capitolo'; }
+    case 2: { const n = pagesLeft(G, r.totalChars); return n === 0 ? 'Ultima pagina del libro' : (n === 1 ? 'Manca 1 pagina' : `Mancano ${nf(n)} pagine`) + ' alla fine del libro'; }
+    case 3: { const m = minutesBetween(G, r.totalChars); return m < 0.5 ? 'Meno di un minuto alla fine del libro' : `Mancano ${fmtMin(m)} alla fine del libro`; }
+    case 4: { const tot = Math.max(1, Math.ceil(r.totalChars / R.cpp)); return `Pagina ${nf(Math.min(tot, Math.floor(G / R.cpp) + 1))} di ${nf(tot)}`; }
+    default: return `${Math.round(r.progress * 100)}% letto`;
+  }
+}
+function onPos(cause) {
+  const r = R.rec; if (!r || !R.ch) return;
+  const off = currentOff();
+  R.off = off;
+  const G = r.cum[R.spine] + off;
+  R.Gpos = G;
+  const now = performance.now();
+  if (cause === 'turn' && !R.skip && R.lastG != null && S.wpmAuto && !document.hidden) {
+    const dc = G - R.lastG, dt = (now - R.lastT) / 1000;
+    if (dc > 0 && dc < 6000 && dt >= 1.5 && dt <= 200) {
+      const wpm = dc * (r.totalWords / Math.max(1, r.totalChars)) / dt * 60;
+      if (wpm >= 60 && wpm <= 900) {
+        const a = S.wpmN < 5 ? 0.3 : 0.12;
+        S.wpm = Math.round(S.wpm * (1 - a) + wpm * a); S.wpmN++; saveS();
+      }
+    }
+  }
+  R.lastG = G; R.lastT = now; R.skip = false;
+  r.pos = { spine: R.spine, off }; r.progress = clamp(G / Math.max(1, r.totalChars), 0, 1);
+  R.lastAct = Date.now();
+  updateChrome(); queueSave();
+}
+function bmHere() {
+  const s = visStart(), e = Math.max(visEnd(), s + 1);
+  return R.rec.bookmarks.find(b => b.spine === R.spine && b.off >= s && b.off < e);
+}
+function updateChrome() {
+  const r = R.rec, G = R.Gpos, info = chapInfo(G);
+  $('#runHead').textContent = info.k < 0 ? r.title : info.label;
+  $('#footer').textContent = footerText(info, G);
+  if (!R.dragging) $('#scrub').value = Math.round(G / Math.max(1, r.totalChars) * 1000);
+  $('#scrubL').textContent = Math.round(r.progress * 100) + '%';
+  const left = minutesBetween(G, r.totalChars);
+  $('#scrubR').textContent = left < 1 ? '< 1 min' : fmtMin(left);
+  const bm = bmHere();
+  $('#ribbon').hidden = !bm;
+  $('#bMark').classList.toggle('on', !!bm);
+  $('#bMark').setAttribute('aria-pressed', bm ? 'true' : 'false');
+  if (R.tab === 'toc' && $('#reader').classList.contains('drawer-on')) renderDrawer();
+}
+function buildTicks() {
+  const r = R.rec;
+  $('#ticks').innerHTML = r.toc.filter(t => t.level === 0 || r.toc.length < 40).map(t => `<i style="left:${(t.g / Math.max(1, r.totalChars) * 100).toFixed(2)}%"></i>`).join('');
+}
+function pushBack() {
+  if (!R.ch) return;
+  R.back = { spine: R.spine, off: R.off };
+  const p = $('#backPill'); p.textContent = 'Torna dove eri'; p.hidden = false;
+  clearTimeout(R.backT); R.backT = setTimeout(() => { p.hidden = true; }, 12000);
+}
+const hideBack = () => { $('#backPill').hidden = true; };
+
+/* ---- navigazione ---- */
+function clearTemp() { $$('mark[data-sm]', $('#flow')).forEach(unwrapMark); }
+async function next() {
+  if (R.busy || !R.ch) return;
+  hideBack(); clearTemp(); hideBars();
+  if (S.mode === 'paged') { if (R.page < R.pages - 1) { setPage(R.page + 1); if (R.chrome) setChrome(false); return; } }
+  else { const pg = $('#page'); if (pg.scrollTop + pg.clientHeight < pg.scrollHeight - 6) { pg.scrollBy({ top: pg.clientHeight * 0.88, behavior: 'smooth' }); return; } }
+  if (R.spine < R.book.spine.length - 1) await go(R.spine + 1, { page: 'first', cause: 'turn' });
+  else finishBook();
+}
+async function prev() {
+  if (R.busy || !R.ch) return;
+  hideBack(); clearTemp(); hideBars();
+  if (S.mode === 'paged') { if (R.page > 0) { setPage(R.page - 1); if (R.chrome) setChrome(false); return; } }
+  else { const pg = $('#page'); if (pg.scrollTop > 4) { pg.scrollBy({ top: -pg.clientHeight * 0.88, behavior: 'smooth' }); return; } }
+  if (R.spine > 0) await go(R.spine - 1, { page: 'last', cause: 'turn' });
+}
+function finishBook() {
+  const r = R.rec;
+  if (!r.finished) { r.finished = true; r.progress = 1; queueSave(); toast('Hai finito «' + r.title + '»'); }
+  else toast('Sei arrivato alla fine del libro');
+  TTS.stop();
+}
+async function goPos(spine, off, opts) {
+  opts = opts || {};
+  if (!opts.noBack) pushBack();
+  R.skip = true; hideBars(); clearTemp();
+  if (spine === R.spine && R.ch) {
+    if (S.mode === 'paged') setPage(pageOfOff(off)); else { scrollToOff(off); onPos('jump'); }
+  } else await go(spine, { off, cause: 'jump' });
+}
+function spineAtG(G) {
+  const r = R.rec; let i = r.cum.length - 1;
+  for (let k = 0; k < r.cum.length; k++) { if (r.spineChars[k] > 0 && G < r.cum[k] + r.spineChars[k]) { i = k; break; } }
+  return { spine: i, off: clamp(Math.round(G - r.cum[i]), 0, Math.max(0, r.spineChars[i] - 1)) };
+}
+async function navTo(idx, frag) {
+  let off = 0;
+  if (frag) {
+    if (idx === R.spine) off = anchorOff($('#flow'), frag);
+    else off = R.book.anchorOffset((await R.book.chapter(idx, { light: true })).root, frag);
+  }
+  await goPos(idx, off);
+}
+async function noteText(idx, frag) {
+  const root = idx === R.spine ? $('#flow') : (await R.book.chapter(idx, { light: true })).root;
+  const el = root.querySelector('[data-oid="' + cssq(frag) + '"]'); if (!el) return '';
+  const box = /^(aside|li|p|div|section|blockquote|dd)$/i.test(el.localName) ? el : (el.closest('aside,li,p,div,dd') || el);
+  const t = box.textContent.replace(/[\u21a9\u21b5\u2191]/g, '').replace(/\s+/g, ' ').trim();
+  return t.length > 1500 ? '' : t;
+}
+async function onLink(a) {
+  const idx = R.book.spine.findIndex(s => s.path === a.dataset.path), frag = a.dataset.frag;
+  if (idx < 0) { toast('Questo collegamento non porta a una pagina del libro'); return; }
+  const small = a.dataset.note || /^[\[(]?\d{1,3}[\])]?$|^[*†‡§]+$/.test(a.textContent.trim());
+  if (small && frag) {
+    const t = await noteText(idx, frag);
+    if (t) {
+      const np = $('#notePop');
+      np.innerHTML = `<div>${esc(t)}</div><div class="row"><button class="btn" data-x>Chiudi</button><button class="btn primary" data-g>Vai alla nota</button></div>`;
+      np.hidden = false;
+      $('[data-x]', np).onclick = () => { np.hidden = true; };
+      $('[data-g]', np).onclick = () => { np.hidden = true; navTo(idx, frag); };
+      return;
+    }
+  }
+  navTo(idx, frag);
+}
+
+/* ---- evidenziazioni, note, segnalibri ---- */
+function wrapRange(root, start, end, cls, attrs) {
+  const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), todo = [];
+  let pos = 0, n;
+  while ((n = tw.nextNode())) {
+    const s = pos, e = pos + n.data.length; pos = e;
+    if (e <= start) continue; if (s >= end) break;
+    todo.push([n, Math.max(start, s) - s, Math.min(end, e) - s]);
+  }
+  const marks = [];
+  for (const [t0, a, b] of todo) {
+    if (!/\S/.test(t0.data.slice(a, b))) continue;
+    let t = t0;
+    if (a > 0) t = t.splitText(a);
+    if (b - a < t.data.length) t.splitText(b - a);
+    const m = document.createElement('mark');
+    m.className = cls;
+    for (const k in attrs) m.setAttribute(k, attrs[k]);
+    t.parentNode.insertBefore(m, t); m.appendChild(t); marks.push(m);
+  }
+  return marks;
+}
+function unwrapMark(m) {
+  const p = m.parentNode; if (!p) return;
+  while (m.firstChild) p.insertBefore(m.firstChild, m);
+  p.removeChild(m); p.normalize();
+}
+function wrapHl(h) {
+  const marks = wrapRange($('#flow'), h.start, h.end, 'hl hl-' + h.color, { 'data-hid': h.id });
+  if (h.note && marks.length) marks[marks.length - 1].classList.add('hn');
+}
+function rewrapHl(h) { $$('mark[data-hid="' + h.id + '"]', $('#flow')).forEach(unwrapMark); wrapHl(h); }
+function selRange() {
+  const s = getSelection();
+  if (!s || !s.rangeCount || s.isCollapsed) return null;
+  const r = s.getRangeAt(0);
+  return $('#flow').contains(r.commonAncestorContainer) ? r : null;
+}
+function hideBars() { $('#selBar').hidden = true; $('#hlBar').hidden = true; R.hlId = null; }
+function updateSelBar() {
+  const r = selRange(), bar = $('#selBar');
+  if (!r) { bar.hidden = true; R.sel = null; return; }
+  const flow = $('#flow');
+  const a = document.createRange(); a.setStart(flow, 0); a.setEnd(r.startContainer, r.startOffset);
+  const start = a.toString().length, text = r.toString();
+  if (!text.trim()) { bar.hidden = true; return; }
+  R.sel = { start, end: start + text.length, text };
+  $('#hlBar').hidden = true;
+  $('a[data-sa="web"]', bar).href = 'https://it.wikipedia.org/wiki/Speciale:Ricerca?search=' + encodeURIComponent(text.trim().slice(0, 80));
+  bar.hidden = false;
+}
+function buildBars() {
+  const dots = (cur) => Object.keys(HLC).map(c => `<button class="dot ${c === 'sottolinea' ? 'under' : ''} ${cur === c ? 'cur' : ''}" data-c="${c}" ${c === 'sottolinea' ? '' : `style="background:${HLC[c]}"`} aria-label="${c === 'sottolinea' ? 'Sottolinea' : 'Evidenzia in ' + c}"></button>`).join('');
+  $('#selBar').innerHTML = dots() + `<span class="fb-sep"></span><button class="ib" data-sa="note" aria-label="Aggiungi una nota">${I.note}</button><button class="ib" data-sa="copy" aria-label="Copia">${I.copy}</button><button class="ib" data-sa="find" aria-label="Cerca nel libro">${I.search}</button><a class="fb-txt" data-sa="web" target="_blank" rel="noopener noreferrer" href="#">Wikipedia</a>`;
+  R.dotsHtml = dots;
+}
+function addHighlight(color, withNote) {
+  const s = R.sel; if (!s) return;
+  const h = { id: uid(), spine: R.spine, start: s.start, end: s.end, color, note: '', text: s.text.slice(0, 600), ts: Date.now() };
+  R.rec.hl.push(h);
+  getSelection().removeAllRanges(); $('#selBar').hidden = true; R.sel = null;
+  wrapHl(h); queueSave();
+  if (withNote) editNote(h.id);
+}
+async function editNote(id) {
+  const h = R.rec.hl.find(x => x.id === id); if (!h) return;
+  const v = await textDlg('Nota', h.note || '', 'Testo della nota', true);
+  if (v == null) return;
+  h.note = v.trim(); h.ts = Date.now();
+  if (R.ch && h.spine === R.spine) rewrapHl(h);
+  queueSave(); if ($('#reader').classList.contains('drawer-on')) renderDrawer();
+}
+function deleteHl(id) {
+  const h = R.rec.hl.find(x => x.id === id); if (!h) return;
+  R.rec.hl = R.rec.hl.filter(x => x.id !== id);
+  $$('mark[data-hid="' + id + '"]', $('#flow')).forEach(unwrapMark);
+  queueSave(); hideBars(); if ($('#reader').classList.contains('drawer-on')) renderDrawer();
+}
+function openHlBar(id) {
+  const h = R.rec.hl.find(x => x.id === id); if (!h) return;
+  R.hlId = id;
+  $('#hlBar').innerHTML = R.dotsHtml(h.color) + `<span class="fb-sep"></span><button class="ib" data-ha="note" aria-label="Nota">${I.note}</button><button class="ib" data-ha="copy" aria-label="Copia">${I.copy}</button><button class="ib" data-ha="del" aria-label="Elimina">${I.trash}</button>`;
+  $('#hlBar').hidden = false; $('#selBar').hidden = true;
+}
+function toggleBookmark() {
+  const ex = bmHere();
+  if (ex) R.rec.bookmarks = R.rec.bookmarks.filter(b => b !== ex);
+  else {
+    const s = visStart();
+    R.rec.bookmarks.push({ id: uid(), spine: R.spine, off: s, label: R.ch.text.slice(s, s + 110).replace(/\s+/g, ' ').trim() || 'Pagina', ts: Date.now() });
+  }
+  queueSave(); updateChrome();
+  toast(ex ? 'Segnalibro rimosso' : 'Segnalibro aggiunto', 1400);
+}
+
+/* ---- pannello laterale: indice, ricerca, segnalibri, note ---- */
+function openDrawer(tab) {
+  R.tab = tab; $('#reader').classList.add('drawer-on'); $('#scrim').hidden = false; $('#aaPop').hidden = true;
+  renderDrawer();
+  if (tab === 'search') setTimeout(() => { const i = $('#srIn'); if (i) { i.focus(); i.select(); } }, 260);
+}
+function closeDrawer() { $('#reader').classList.remove('drawer-on'); $('#scrim').hidden = true; }
+function tocLabelAt(spine, off) {
+  const g = R.rec.cum[spine] + off; let k = -1;
+  R.rec.toc.forEach((t, i) => { if (t.g <= g + 2) k = i; });
+  return k < 0 ? 'Inizio' : R.rec.toc[k].label;
+}
+function renderDrawer() {
+  const body = $('#dBody'), r = R.rec;
+  $$('.dtabs [data-tab]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === R.tab));
+  if (R.tab === 'toc') {
+    const cur = chapInfo(R.Gpos).k;
+    body.innerHTML = r.toc.map((t, i) => {
+      const nx = r.toc[i + 1];
+      const dur = (!nx || nx.level <= t.level) ? `<span class="m">${fmtMin(Math.max(0.01, minutesBetween(t.g, nx ? nx.g : r.totalChars)))}</span>` : '';
+      return `<button class="toc-i ${i === cur ? 'cur' : ''}" data-i="${i}" style="padding-left:${18 + t.level * 16}px"><span class="l">${esc(t.label)}</span>${dur}</button>`;
+    }).join('');
+    const c = $('.toc-i.cur', body); if (c && !R.tocScrolled) { c.scrollIntoView({ block: 'center' }); R.tocScrolled = true; }
+  } else if (R.tab === 'search') {
+    if (!$('#srIn')) body.innerHTML = `<form class="sr-form" id="srForm"><input id="srIn" class="field" type="search" placeholder="Cerca nel libro" value="${esc(R.searchQ)}" autocomplete="off" enterkeyhint="search" aria-label="Cerca nel libro"></form><div id="srOut">${R.searchHtml || ''}</div>`;
+  } else if (R.tab === 'marks') {
+    const l = r.bookmarks.slice().sort((a, b) => a.spine - b.spine || a.off - b.off);
+    body.innerHTML = l.length ? l.map(b => `<div class="nt-i"><div class="q" data-bm="${b.id}" style="--c:var(--accent)">${esc(b.label)}</div><div class="f"><span>${esc(tocLabelAt(b.spine, b.off))}</span><button class="ib sm" data-delbm="${b.id}" aria-label="Elimina il segnalibro">${I.trash}</button></div></div>`).join('') : `<div class="dempty">Nessun segnalibro.<br>Tocca la bandierina in alto per segnare questa pagina.</div>`;
+  } else {
+    const l = r.hl.slice().sort((a, b) => a.spine - b.spine || a.start - b.start);
+    body.innerHTML = (l.length ? `<div class="dtool"><button class="chip" data-cpall>Copia tutto</button></div>` : '') + (l.length ? l.map(h => `<div class="nt-i"><div class="q" data-hq="${h.id}" style="--c:${h.color === 'sottolinea' ? 'var(--accent)' : HLC[h.color]}">${esc(h.text.replace(/\s+/g, ' ').trim())}</div>${h.note ? `<div class="n" data-hn="${h.id}">${esc(h.note)}</div>` : ''}<div class="f"><span>${esc(tocLabelAt(h.spine, h.start))}</span><span><button class="chip" data-hn="${h.id}">${h.note ? 'Modifica' : 'Nota'}</button> <button class="ib sm" data-hd="${h.id}" aria-label="Elimina">${I.trash}</button></span></div></div>`).join('') : `<div class="dempty">Nessuna evidenziazione.<br>Seleziona del testo per evidenziarlo o aggiungere una nota.</div>`);
+  }
+}
+async function runSearch(q) {
+  R.searchQ = q;
+  const out = $('#srOut'), tok = ++R.stok;
+  if (q.trim().length < 2) { R.searchHtml = '<div class="dempty">Scrivi almeno due lettere.</div>'; out.innerHTML = R.searchHtml; return; }
+  const fq = fold(q.trim()).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+  const re = new RegExp(fq, 'g'), res = [], n = R.book.spine.length;
+  for (let i = 0; i < n; i++) {
+    const t = await R.book.plainText(i);
+    if (tok !== R.stok) return;
+    const f = fold(t); re.lastIndex = 0; let m;
+    while ((m = re.exec(f)) && res.length < 400) {
+      if (!m[0].length) { re.lastIndex++; continue; }
+      const a = Math.max(0, m.index - 38), b = Math.min(t.length, m.index + m[0].length + 70);
+      res.push({ spine: i, off: m.index, len: m[0].length, pre: t.slice(a, m.index), hit: t.slice(m.index, m.index + m[0].length), post: t.slice(m.index + m[0].length, b) });
+    }
+    if (i % 4 === 3) { out.innerHTML = `<div class="sr-n">Cerco… ${i + 1} di ${n} sezioni</div>`; await sleep(0); }
+  }
+  R.searchRes = res;
+  const c = s => esc(s.replace(/\s+/g, ' '));
+  R.searchHtml = `<div class="sr-n">${res.length ? nf(res.length) + (res.length === 400 ? '+' : '') + (res.length === 1 ? ' risultato' : ' risultati') : 'Nessun risultato per «' + esc(q.trim()) + '»'}</div>` + res.map((x, i) => `<button class="sr-i" data-r="${i}"><div class="c">${esc(tocLabelAt(x.spine, x.off))}</div>…${c(x.pre)}<mark>${c(x.hit)}</mark>${c(x.post)}…</button>`).join('');
+  out.innerHTML = R.searchHtml;
+}
+async function jumpToResult(x) {
+  if (innerWidth < 900) closeDrawer();
+  await goPos(x.spine, x.off);
+  await sleep(60);
+  clearTemp();
+  wrapRange($('#flow'), x.off, x.off + x.len, 'sm', { 'data-sm': '1' });
+}
+
+/* ---- aspetto del testo ---- */
+function buildAa() {
+  const pop = $('#aaPop');
+  const th = [{ id: 'auto', n: 'Auto', bg: 'linear-gradient(105deg,#fff 50%,#000 50%)', fg: '#777' }].concat(THEMES).map(t => `<button data-th="${t.id}" aria-pressed="${S.rtheme === t.id}" aria-label="Tema ${t.n}" title="${t.n}" style="background:${t.bg};color:${t.fg}">Aa</button>`).join('');
+  pop.innerHTML = `<div class="sw">${th}</div>
+  <div class="size-row"><span class="a1">A</span><input type="range" data-k="size" min="70" max="220" step="5" value="${S.size}" aria-label="Dimensione del testo"><span class="a2">A</span></div>
+  <div class="fonts">${FONTS.map(f => `<button data-font="${f.id}" aria-pressed="${S.font === f.id}" style="font-family:${f.css}">${f.n}</button>`).join('')}</div>
+  <div class="rng"><label><span>Interlinea</span></label><input type="range" data-k="lh" min="1.2" max="2.1" step="0.05" value="${S.lh}" aria-label="Interlinea"></div>
+  <div class="rng"><label><span>Margini</span></label><input type="range" data-k="margin" min="0" max="3" step="1" value="${S.margin}" aria-label="Margini"></div>
+  <label class="chk"><input type="checkbox" data-k="justify" ${S.justify ? 'checked' : ''}><span>Testo giustificato</span></label>
+  <label class="chk"><input type="checkbox" data-k="hyphen" ${S.hyphen ? 'checked' : ''}><span>Sillabazione automatica</span></label>
+  <div><div class="sect" style="margin-bottom:6px">Disposizione</div><div class="seg" data-seg="mode"><button data-v="paged" aria-pressed="${S.mode === 'paged'}">Pagine</button><button data-v="scroll" aria-pressed="${S.mode === 'scroll'}">Scorrimento</button></div></div>
+  <div><div class="sect" style="margin-bottom:6px">Effetto pagina</div><div class="seg" data-seg="turn">${[['sfoglia', 'Sfoglia'], ['scorri', 'Scorri'], ['dissolvi', 'Dissolvi'], ['nessuno', 'Nessuno']].map(([v, n]) => `<button data-v="${v}" aria-pressed="${S.turn === v}">${n}</button>`).join('')}</div></div>
+  <div><div class="sect" style="margin-bottom:6px">Doppia pagina (schermi larghi)</div><div class="seg" data-seg="spread"><button data-v="auto" aria-pressed="${S.spread === 'auto'}">Automatica</button><button data-v="single" aria-pressed="${S.spread === 'single'}">Singola</button></div></div>
+  <div class="rng"><label><span>Luminosità</span></label><input type="range" data-k="bright" min="30" max="100" step="1" value="${S.bright}" aria-label="Luminosità"></div>
+  <div class="rng"><label><span>Luce calda</span></label><input type="range" data-k="warm" min="0" max="100" step="1" value="${S.warm}" aria-label="Luce calda"></div>
+  <label class="chk"><input type="checkbox" data-k="publisher" ${S.publisher ? 'checked' : ''}><span>Stile dell’editore</span></label>
+  <label class="chk"><input type="checkbox" data-k="tapNav" ${S.tapNav ? 'checked' : ''}><span>Gira pagina toccando i bordi</span></label>`;
+}
+function setPref(k, v, relayout) {
+  S[k] = v; saveS(); applyPrefs();
+  if (relayout) relayoutSoon(k === 'publisher');
+}
+let rlT;
+function relayoutSoon(restyle) {
+  clearTimeout(rlT);
+  rlT = setTimeout(async () => {
+    if (!R.ch) return;
+    const off = R.off; R.skip = true;
+    if (restyle) { let st = $('#bookcss'); if (st) st.textContent = S.publisher ? R.ch.css : ''; }
+    await layout({ off, cause: 'layout' });
+  }, 140);
+}
+
+/* ---- altro, velocità, ascolto ---- */
+function speedSheet() {
+  const s = openSheet('Velocità di lettura', `<p style="margin:0" class="muted">Il tempo che manca alla fine del capitolo e del libro si calcola dalla tua velocità. Adesso è di <b id="spv" style="color:var(--ink)">${S.wpm}</b> parole al minuto.</p>
+  <label class="chk"><input type="checkbox" id="spAuto" ${S.wpmAuto ? 'checked' : ''}><span>Calcola da sola mentre leggo</span></label>
+  <div class="rng"><label><span>Velocità</span><span id="spv2">${S.wpm} parole/min</span></label><input type="range" id="spR" min="100" max="700" step="10" value="${S.wpm}"></div>
+  <button class="btn" id="spReset">Riporta alla stima iniziale</button>`);
+  const upd = () => { $('#spv', s).textContent = S.wpm; $('#spv2', s).textContent = S.wpm + ' parole/min'; $('#spR', s).value = S.wpm; saveS(); updateChrome(); };
+  $('#spAuto', s).onchange = e => { S.wpmAuto = e.target.checked; saveS(); };
+  $('#spR', s).oninput = e => { S.wpm = +e.target.value; S.wpmAuto = false; $('#spAuto', s).checked = false; upd(); };
+  $('#spReset', s).onclick = () => { S.wpm = DEF.wpm; S.wpmN = 0; S.wpmAuto = true; $('#spAuto', s).checked = true; upd(); };
+}
+function moreMenu() {
+  const r = R.rec;
+  const s = openSheet('Altro', `<div class="menu"><button data-a="info">Informazioni sul libro</button><button data-a="tts">Ascolta ad alta voce</button><button data-a="speed">Velocità di lettura <small>${S.wpm} p/min</small></button><button data-a="cp">Copia note e segnalibri</button><button data-a="fin">${r.finished ? 'Segna come non letto' : 'Segna come finito'}</button><button data-a="stats">Statistiche di lettura</button></div>`);
+  s.addEventListener('click', async e => {
+    const a = e.target.closest('[data-a]'); if (!a) return;
+    s.close();
+    const k = a.dataset.a;
+    if (k === 'info') infoSheet(r);
+    else if (k === 'tts') TTS.start();
+    else if (k === 'speed') speedSheet();
+    else if (k === 'cp') copyText(notesText(r));
+    else if (k === 'fin') { r.finished = !r.finished; if (r.finished) r.progress = 1; queueSave(); toast(r.finished ? 'Segnato come finito' : 'Segnato come non letto'); }
+    else if (k === 'stats') statsSheet();
+  });
+}
+const TTS = {
+  on: false, paused: false, tok: 0, rates: [0.8, 1, 1.2, 1.5, 1.8],
+  start() {
+    if (!('speechSynthesis' in window)) { toast('La lettura ad alta voce non è disponibile su questo dispositivo.'); return; }
+    if (S.mode !== 'paged') { toast('Per ascoltare passa alla disposizione a pagine (Aa).', 3600); return; }
+    this.on = true; this.paused = false;
+    $('#ttsBar').hidden = false; $('#ttsPlay').innerHTML = I.pause; $('#ttsRate').textContent = S.ttsRate + '×';
+    setChrome(false); this.speak();
+  },
+  speak() {
+    const syn = window.speechSynthesis, tok = ++this.tok;
+    syn.cancel();
+    const txt = R.ch.text.slice(pageStart(R.page), pageEnd(R.page)).replace(/\s+/g, ' ').trim();
+    if (!txt) { this.advance(tok); return; }
+    const u = new SpeechSynthesisUtterance(txt);
+    const lang = (R.rec.lang || 'it').toLowerCase();
+    u.lang = lang.length === 2 ? lang + (lang === 'it' ? '-IT' : '') : lang;
+    const v = (syn.getVoices() || []).find(x => x.lang.toLowerCase().replace('_', '-').startsWith(lang));
+    if (v) u.voice = v;
+    u.rate = S.ttsRate;
+    u.onend = () => { if (tok === TTS.tok && TTS.on && !TTS.paused) TTS.advance(tok); };
+    u.onerror = () => { if (tok === TTS.tok && TTS.on && !TTS.paused) TTS.stop(); };
+    syn.speak(u);
+  },
+  async advance(tok) {
+    if (R.spine >= R.book.spine.length - 1 && R.page >= R.pages - 1) { this.stop(); return; }
+    R.skip = true;
+    await next();
+    R.skip = true;
+    setTimeout(() => { if (this.on && !this.paused && tok === this.tok) this.speak(); }, 150);
+  },
+  toggle() {
+    if (!this.on) return;
+    if (this.paused) { this.paused = false; $('#ttsPlay').innerHTML = I.pause; this.speak(); }
+    else { this.paused = true; this.tok++; try { speechSynthesis.cancel(); } catch (e) { /* ignora */ } $('#ttsPlay').innerHTML = I.play; }
+  },
+  rate() {
+    const i = this.rates.indexOf(S.ttsRate);
+    S.ttsRate = this.rates[(i + 1) % this.rates.length]; saveS();
+    $('#ttsRate').textContent = S.ttsRate + '×';
+    if (this.on && !this.paused) this.speak();
+  },
+  stop() {
+    if (!this.on && $('#ttsBar').hidden) return;
+    this.on = false; this.paused = false; this.tok++;
+    try { speechSynthesis.cancel(); } catch (e) { /* ignora */ }
+    $('#ttsBar').hidden = true;
+  }
+};
+
+/* ---- comandi e gesti ---- */
+function setChrome(on) {
+  R.chrome = on; $('#reader').classList.toggle('chrome-on', on);
+  if (!on) $('#aaPop').hidden = true;
+}
+function bindReader() {
+  const rd = $('#reader'), pg = $('#page');
+  Object.entries({ bBack: I.back, bToc: I.list, bSearch: I.search, bMark: I.mark, bMore: I.more, dClose: I.x, ttsStop: I.stop, ttsPlay: I.pause }).forEach(([k, v]) => { $('#' + k).innerHTML = v; });
+  buildBars();
+  $('#bBack').onclick = closeReader;
+  $('#bToc').onclick = () => openDrawer('toc');
+  $('#bSearch').onclick = () => openDrawer('search');
+  $('#bMark').onclick = toggleBookmark;
+  $('#bMore').onclick = moreMenu;
+  $('#bAa').onclick = () => { const p = $('#aaPop'); if (p.hidden) { buildAa(); p.hidden = false; } else p.hidden = true; };
+  $('#dClose').onclick = closeDrawer; $('#scrim').onclick = closeDrawer;
+  $('#footer').onclick = () => { S.footer = (S.footer + 1) % 6; saveS(); updateChrome(); };
+  $('#ttsPlay').onclick = () => TTS.toggle(); $('#ttsStop').onclick = () => TTS.stop(); $('#ttsRate').onclick = () => TTS.rate();
+  $('#backPill').onclick = () => { if (R.back) { const b = R.back; hideBack(); goPos(b.spine, b.off, { noBack: true }); } };
+  $('#scPrev').onclick = () => go(R.spine - 1, { page: 'first', cause: 'jump' });
+  $('#scNext').onclick = () => go(R.spine + 1, { page: 'first', cause: 'jump' });
+
+  /* pannello laterale */
+  $('.dtabs').addEventListener('click', e => { const t = e.target.closest('[data-tab]'); if (t) { R.tab = t.dataset.tab; if (R.tab === 'search') $('#dBody').textContent = ''; renderDrawer(); if (R.tab === 'search') setTimeout(() => $('#srIn') && $('#srIn').focus(), 50); } });
+  const db = $('#dBody');
+  db.addEventListener('click', async e => {
+    const t = e.target;
+    let el;
+    if ((el = t.closest('.toc-i'))) { const x = R.rec.toc[+el.dataset.i]; if (innerWidth < 900) closeDrawer(); await goPos(x.spine, x.off); return; }
+    if ((el = t.closest('[data-r]'))) { jumpToResult(R.searchRes[+el.dataset.r]); return; }
+    if ((el = t.closest('[data-bm]'))) { const b = R.rec.bookmarks.find(x => x.id === el.dataset.bm); if (b) { if (innerWidth < 900) closeDrawer(); goPos(b.spine, b.off); } return; }
+    if ((el = t.closest('[data-delbm]'))) { R.rec.bookmarks = R.rec.bookmarks.filter(x => x.id !== el.dataset.delbm); queueSave(); updateChrome(); renderDrawer(); return; }
+    if ((el = t.closest('[data-hq]'))) { const h = R.rec.hl.find(x => x.id === el.dataset.hq); if (h) { if (innerWidth < 900) closeDrawer(); goPos(h.spine, h.start); } return; }
+    if ((el = t.closest('[data-hn]'))) { editNote(el.dataset.hn); return; }
+    if ((el = t.closest('[data-hd]'))) { deleteHl(el.dataset.hd); return; }
+    if (t.closest('[data-cpall]')) copyText(notesText(R.rec));
+  });
+  db.addEventListener('submit', e => { e.preventDefault(); runSearch($('#srIn').value); });
+  let srT;
+  db.addEventListener('input', e => { if (e.target.id === 'srIn') { clearTimeout(srT); srT = setTimeout(() => runSearch(e.target.value), 380); } });
+
+  /* aspetto */
+  const aa = $('#aaPop');
+  aa.addEventListener('click', e => {
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.th) { setPref('rtheme', t.dataset.th, false); buildAa(); }
+    else if (t.dataset.font) { setPref('font', t.dataset.font, true); buildAa(); }
+    else if (t.parentNode.dataset.seg) { setPref(t.parentNode.dataset.seg, t.dataset.v, true); buildAa(); }
+  });
+  aa.addEventListener('input', e => {
+    const k = e.target.dataset.k; if (!k) return;
+    const v = e.target.type === 'checkbox' ? e.target.checked : +e.target.value;
+    setPref(k, v, !['bright', 'warm'].includes(k));
+  });
+  document.addEventListener('pointerdown', e => {
+    if (!$('#aaPop').hidden && !e.target.closest('#aaPop,#bAa')) $('#aaPop').hidden = true;
+    if (!$('#notePop').hidden && !e.target.closest('#notePop,a[data-note]')) $('#notePop').hidden = true;
+  });
+
+  /* cursore */
+  const sc = $('#scrub'), tip = $('#scrubTip');
+  const showTip = () => {
+    const G = sc.value / 1000 * R.rec.totalChars, i = chapInfo(G);
+    tip.hidden = false; tip.textContent = `${i.label} · ${Math.round(sc.value / 10)}%`;
+    tip.style.left = clamp(8 + (sc.value / 1000) * (sc.clientWidth - 16), 60, sc.clientWidth - 60) + 'px';
+  };
+  sc.addEventListener('input', () => { R.dragging = true; showTip(); });
+  sc.addEventListener('change', async () => {
+    R.dragging = false; tip.hidden = true;
+    const t = spineAtG(sc.value / 1000 * R.rec.totalChars);
+    await goPos(t.spine, t.off);
+  });
+
+  /* pagina */
+  pg.addEventListener('click', e => {
+    R.lastAct = Date.now();
+    if (getSelection().toString().trim()) return;
+    const mk = e.target.closest('mark.hl');
+    if (mk) { openHlBar(mk.dataset.hid); return; }
+    hideBars();
+    const a = e.target.closest('a[data-path]');
+    if (a) { onLink(a); return; }
+    if (e.target.closest('a[href]')) return;
+    if (S.mode === 'paged' && S.tapNav) {
+      const r = pg.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
+      if (x < 0.27) prev(); else if (x > 0.73) next(); else setChrome(!R.chrome);
+    } else setChrome(!R.chrome);
+  });
+  rd.addEventListener('click', e => {
+    if (e.target === rd) {
+      const x = e.clientX / rd.clientWidth;
+      if (S.mode === 'paged' && S.tapNav && x < 0.2) prev(); else if (S.mode === 'paged' && S.tapNav && x > 0.8) next(); else setChrome(!R.chrome);
+    }
+  });
+  let tx = 0, ty = 0, tt = 0;
+  pg.addEventListener('touchstart', e => { const t = e.changedTouches[0]; tx = t.clientX; ty = t.clientY; tt = Date.now(); }, { passive: true });
+  pg.addEventListener('touchend', e => {
+    if (S.mode !== 'paged' || getSelection().toString().trim()) return;
+    const t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty;
+    if (Math.abs(dx) > 55 && Math.abs(dy) < 60 && Date.now() - tt < 700) { dx < 0 ? next() : prev(); }
+  }, { passive: true });
+  pg.addEventListener('wheel', e => {
+    if (S.mode !== 'paged') return;
+    e.preventDefault();
+    const now = Date.now(); if (now - R.wheelT < 380) return;
+    const d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
+    if (Math.abs(d) < 8) return;
+    R.wheelT = now; d > 0 ? next() : prev();
+  }, { passive: false });
+  let scT;
+  pg.addEventListener('scroll', () => { if (S.mode !== 'scroll') return; clearTimeout(scT); scT = setTimeout(() => onPos('turn'), 160); }, { passive: true });
+
+  /* selezione */
+  let selT;
+  document.addEventListener('selectionchange', () => { if (!R.rec || rd.hidden) return; clearTimeout(selT); selT = setTimeout(updateSelBar, 200); });
+  $('#selBar').addEventListener('click', e => {
+    const c = e.target.closest('[data-c]'); if (c) { addHighlight(c.dataset.c); return; }
+    const a = e.target.closest('[data-sa]'); if (!a || !R.sel) return;
+    if (a.dataset.sa === 'note') addHighlight('giallo', true);
+    else if (a.dataset.sa === 'copy') { copyText(R.sel.text); getSelection().removeAllRanges(); $('#selBar').hidden = true; }
+    else if (a.dataset.sa === 'find') { const q = R.sel.text.trim().slice(0, 60); getSelection().removeAllRanges(); $('#selBar').hidden = true; R.searchQ = q; R.searchHtml = ''; openDrawer('search'); const i = $('#srIn'); if (i) i.value = q; runSearch(q); }
+  });
+  $('#hlBar').addEventListener('click', e => {
+    const h = R.rec.hl.find(x => x.id === R.hlId); if (!h) return;
+    const c = e.target.closest('[data-c]');
+    if (c) { h.color = c.dataset.c; rewrapHl(h); queueSave(); openHlBar(h.id); return; }
+    const a = e.target.closest('[data-ha]'); if (!a) return;
+    if (a.dataset.ha === 'note') { hideBars(); editNote(h.id); }
+    else if (a.dataset.ha === 'copy') copyText(h.text);
+    else if (a.dataset.ha === 'del') deleteHl(h.id);
+  });
+
+  /* tastiera */
+  document.addEventListener('keydown', e => {
+    R.lastAct = Date.now();
+    if (e.key === 'Escape') {
+      const last = $('#sheetHost').lastElementChild;
+      if (last && last.close) { last.close(); return; }
+    }
+    if (rd.hidden || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) && e.key !== 'Escape') return;
+    if ($('#sheetHost').children.length) return;
+    const k = e.key;
+    if (k === 'ArrowRight' || k === 'PageDown' || (k === ' ' && !e.shiftKey)) { e.preventDefault(); next(); }
+    else if (k === 'ArrowLeft' || k === 'PageUp' || (k === ' ' && e.shiftKey)) { e.preventDefault(); prev(); }
+    else if (k === 'ArrowDown' && S.mode === 'scroll') { e.preventDefault(); $('#page').scrollBy({ top: 80 }); }
+    else if (k === 'ArrowUp' && S.mode === 'scroll') { e.preventDefault(); $('#page').scrollBy({ top: -80 }); }
+    else if (k === 'Home') { goPos(0, 0); }
+    else if (k === 'End') { const t = spineAtG(R.rec.totalChars - 1); goPos(t.spine, t.off); }
+    else if (k === 't' || k === 'T') openDrawer('toc');
+    else if (k === 'f' || k === 'F' || k === '/') { e.preventDefault(); openDrawer('search'); }
+    else if (k === 'b' || k === 'B') toggleBookmark();
+    else if (k === 'a' || k === 'A') $('#bAa').click();
+    else if (k === 'Escape') {
+      if (R.hlId || !$('#selBar').hidden) hideBars();
+      else if (rd.classList.contains('drawer-on')) closeDrawer();
+      else if (!$('#aaPop').hidden) $('#aaPop').hidden = true;
+      else if (!$('#notePop').hidden) $('#notePop').hidden = true;
+      else setChrome(!R.chrome);
+    }
+  });
+  ['pointerdown', 'touchstart'].forEach(ev => rd.addEventListener(ev, () => { R.lastAct = Date.now(); }, { passive: true }));
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { R.skip = true; saveNow(); saveSNow(); } else R.lastT = performance.now(); });
+  window.addEventListener('pagehide', () => { saveSNow(); saveNow(); });
+  new ResizeObserver(() => {
+    if (!R.rec || rd.hidden) return;
+    const w = rd.clientWidth, h = rd.clientHeight;
+    if (w !== R.rw || h !== R.rh) { R.rw = w; R.rh = h; relayoutSoon(); }
+  }).observe(rd);
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (S.rtheme === 'auto' && !rd.hidden) applyPrefs(); });
+  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { if (R.ch) relayoutSoon(); });
+}
+
+/* ======================= avvio ======================= */
+async function boot() {
+  await DB.init();
+  if (!DB.db) setTimeout(() => toast('L’archivio del browser non è disponibile: i libri restano solo finché questa pagina è aperta.', 6000), 800);
+  try { books = (await DB.all()).map(prep); } catch (e) { console.error(e); books = []; }
+  bindLibrary(); bindReader();
+  renderLibrary();
+  if (!books.length && !S.demoDone) await addDemo();
+  window.__goread = { R, S, get books() { return books; }, openReader, next, prev, footerText, chapInfo };
+}
+boot();

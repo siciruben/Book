@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GoRead</title>
+<meta name="theme-color" content="#1a73e8">
+<meta name="description" content="GoRead: libreria e lettore EPUB che vive nel browser.">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400;1,700&family=Literata:ital,opsz,wght@0,7..72,400..700;1,7..72,400..700&family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..700&family=Roboto:wght@400;500;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400..700;1,8..60,400..700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div id="app">
+
+  <main id="library" class="view">
+    <header class="lib-top">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C10 5 7.5 4.5 4.5 4.5v13c3 0 5.5.5 7.5 2 2-1.5 4.5-2 7.5-2v-13c-3 0-5.5.5-7.5 2zM12 6.5v13"/></svg></span><h1>Go<b>Read</b></h1></div>
+      <div class="lib-actions">
+        <label class="search-pill"><span class="sp-ic" id="icLibSearch"></span><input id="libSearch" type="search" placeholder="Cerca nella libreria" aria-label="Cerca nella libreria" autocomplete="off"></label>
+        <button id="btnView" class="ib" aria-label="Cambia vista"></button>
+        <button id="btnAdd" class="btn primary">Aggiungi libri</button>
+        <input id="fileIn" type="file" accept=".epub,application/epub+zip" multiple hidden>
+      </div>
+    </header>
+    <div class="lib-scroll" id="libScroll">
+      <div class="lib-in">
+        <section id="hero" class="hero"></section>
+        <nav id="shelfTabs" class="tabs" aria-label="Raccolte"></nav>
+        <div class="sortrow">
+          <span id="countLbl" class="muted"></span>
+          <span id="shelfTools"></span>
+          <label class="sortsel"><span class="muted">Ordina per</span>
+            <select id="sortSel" aria-label="Ordina">
+              <option value="recent">Ultima lettura</option>
+              <option value="title">Titolo</option>
+              <option value="author">Autore</option>
+              <option value="progress">Avanzamento</option>
+              <option value="added">Aggiunti di recente</option>
+            </select>
+          </label>
+        </div>
+        <div id="grid" class="grid"></div>
+        <div id="emptyMsg" class="empty" hidden></div>
+      </div>
+    </div>
+    <div id="dropOverlay" hidden><div>Rilascia i file EPUB per aggiungerli</div></div>
+  </main>
+
+  <div id="reader" class="view" hidden data-rt="bianco">
+    <div id="runHead"></div>
+    <div id="page">
+      <button id="scPrev" class="scbtn" hidden>Sezione precedente</button>
+      <div id="flow" class="bk"></div>
+      <button id="scNext" class="scbtn" hidden>Sezione successiva</button>
+    </div>
+    <div id="ribbon" hidden aria-hidden="true"></div>
+
+    <div id="rTop" class="bar top">
+      <button id="bBack" class="ib" aria-label="Torna alla libreria"></button>
+      <div class="rtitle" id="rTitle"></div>
+      <button id="bToc" class="ib" aria-label="Indice e note"></button>
+      <button id="bSearch" class="ib" aria-label="Cerca nel libro"></button>
+      <button id="bAa" class="ib aa" aria-label="Aspetto del testo">Aa</button>
+      <button id="bMark" class="ib" aria-label="Segnalibro"></button>
+      <button id="bMore" class="ib" aria-label="Altro"></button>
+    </div>
+
+    <div id="rBottom" class="bar bottom">
+      <div class="scrub">
+        <span id="scrubL" class="scrub-l"></span>
+        <div class="track">
+          <div id="ticks"></div>
+          <input id="scrub" type="range" min="0" max="1000" value="0" step="1" aria-label="Posizione nel libro">
+          <div id="scrubTip" class="tip" hidden></div>
+        </div>
+        <span id="scrubR" class="scrub-r"></span>
+      </div>
+    </div>
+    <button id="footer" class="footer" aria-label="Cambia informazione di avanzamento"></button>
+
+    <div id="selBar" class="floatbar" hidden></div>
+    <div id="hlBar" class="floatbar" hidden></div>
+    <button id="backPill" class="pill" hidden></button>
+
+    <div id="ttsBar" class="ttsbar" hidden>
+      <button id="ttsPlay" class="ib" aria-label="Pausa o riprendi"></button>
+      <span class="tts-l">Lettura ad alta voce</span>
+      <button id="ttsRate" class="chip" aria-label="Velocità di lettura"></button>
+      <button id="ttsStop" class="ib" aria-label="Interrompi"></button>
+    </div>
+
+    <div id="scrim" hidden></div>
+    <aside id="drawer" aria-label="Indice, ricerca e note">
+      <div class="dtabs" role="tablist">
+        <button role="tab" data-tab="toc">Indice</button>
+        <button role="tab" data-tab="search">Cerca</button>
+        <button role="tab" data-tab="marks">Segnalibri</button>
+        <button role="tab" data-tab="notes">Note</button>
+        <button id="dClose" class="ib" aria-label="Chiudi"></button>
+      </div>
+      <div id="dBody" class="dbody"></div>
+    </aside>
+
+    <div id="aaPop" hidden></div>
+    <div id="notePop" hidden></div>
+    <div id="warm"></div>
+    <div id="dim"></div>
+    <div id="loader"><div class="spin"></div><div id="loaderTxt">Apro il libro…</div></div>
+  </div>
+
+  <div id="sheetHost"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
+</div>
+
+<script src="js/vendor/jszip.min.js"></script>
+<script src="js/epub.js"></script>
+<script src="js/app.js"></script>
+<script>if("serviceWorker"in navigator&&location.protocol.startsWith("http"))addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script>
+</body>
+</html>
