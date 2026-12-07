@@ -38,3 +38,7 @@ Il foglio è ora incernierato come la pagina di un libro. La linea di piega può
 ### Pagina di sfondo all'indietro (v6)
 
 In `cardBegin` la pagina di destinazione viene mostrata sotto il foglio in entrambe le direzioni (prima solo in avanti, quindi tornando indietro sotto restava la pagina corrente). In `cardEnd`, se il gesto è annullato, si ripristina la pagina di partenza.
+
+### Aggiornamento cache (v8)
+
+`sw.js` passa a `goread-v19`, rivalida sempre i file con `cache: 'no-cache'` e `index.html` carica CSS e script con `?v=7`, così Safari/GitHub Pages non servono versioni vecchie di `curl.js` e `app.js`.
