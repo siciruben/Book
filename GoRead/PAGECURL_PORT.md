@@ -50,3 +50,8 @@ L'effetto Curl (e Libro) ora vale anche al cambio di capitolo, sia con tocco/tas
 ### Partenza morbida dal bordo (v10)
 
 Il foglio non salta più sotto il dito all'inizio del gesto: parte sempre dal bordo e raggiunge la posizione del dito con un avvicinamento esponenziale (`FOLLOW_TAU` in `app.js`, 90 ms, indipendente dal frame rate). Vale anche per il movimento verticale della piega. Al rilascio la decisione (completa/annulla) usa la posizione reale del dito, mentre l'animazione parte da ciò che si vede, quindi senza scatti.
+
+### Retro del foglio e regole del Libro (v11)
+
+- **Retro in controluce:** la parte girata è ora il riflesso speculare della pagina sotto (una sola riflessione attorno alla piega, non più una rotazione), con testo sbiadito su carta un po' più chiara, come il retro di un foglio vero. Nel tema scuro la carta si schiarisce molto meno.
+- **Libro, stesse regole del Curl:** il foglio che si muove è sempre la pagina di partenza e sotto c'è già quella di destinazione. In avanti il foglio esce a sinistra, all'indietro esce a destra (prima, all'indietro, rientrava da sinistra mostrando la pagina sbagliata). Gli angoli arrotondati passano sul lato che si muove.

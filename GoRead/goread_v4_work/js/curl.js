@@ -82,10 +82,13 @@
     const side = p => (p.x - middle.x) * normal.x + (p.y - middle.y) * normal.y;
     const leaf = clipHalfPlane(page, side);
     const uncovered = clipHalfPlane(page, p => -side(p));
-    const mirror = p => ({ x: width - p.x, y: p.y });
-    const carry = p => reflect(mirror(p), middle, normal);
-    const origin = carry({ x: 0, y: 0 });
-    const along = carry({ x: 1, y: 0 });
+    // The turned-over part is the mirror image of the part it covers: the
+    // reverse face is the same sheet seen from behind, so its content is
+    // reflected across the crease (a single reflection, no extra rotation).
+    const nl = Math.hypot(normal.x, normal.y) || 1;
+    const ux = normal.x / nl, uy = normal.y / nl;
+    const md = middle.x * ux + middle.y * uy;
+    const matrix = [1 - 2 * ux * ux, -2 * ux * uy, -2 * ux * uy, 1 - 2 * uy * uy, 2 * md * ux, 2 * md * uy];
     // Where the folded flap really lies on the sheet (reflection of the
     // uncovered part across the crease), bounded by the sheet itself so it
     // can never poke out past the spine or the reader edges.
@@ -98,9 +101,8 @@
     const span = SHADOW_SPAN * width * depth;
     const reach = 2 * Math.hypot(width, height);
     return {
-      leaf, uncovered, flap: uncovered.map(mirror), flapSheet,
-      place: { x: origin.x, y: origin.y, angle: Math.atan2(along.y - origin.y, along.x - origin.x) },
-      roll: strip(mirror(middle), { x: -normal.x, y: normal.y }, span * ROLL_SHARE, reach),
+      leaf, uncovered, flap: uncovered, flapSheet, matrix,
+      roll: strip(middle, normal, span * ROLL_SHARE, reach),
       cast: strip(middle, normal, span, reach),
       depth
     };
@@ -173,6 +175,15 @@
       clipPath: 'none', overflow: 'hidden', position: 'absolute', margin: '0',
       transform: 'none', opacity: '1', backgroundColor: paper
     });
+    // Back of the paper: the printed page shows through faintly, on slightly
+    // lighter stock.
+    const rgb = (paper.match(/[\d.]+/g) || [248, 241, 227]).slice(0, 3).map(Number);
+    const dark = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2]) < 120;
+    reverse.style.backgroundColor = `rgb(${rgb.map(v => Math.round(dark ? v + (255 - v) * 0.1 : v + (255 - v) * 0.55)).join(',')})`;
+    const face = document.createElement('div');
+    Object.assign(face.style, { position: 'absolute', left: '0', top: '0', width: `${width}px`, height: `${height}px`, opacity: dark ? '0.22' : '0.3', pointerEvents: 'none' });
+    while (reverse.firstChild) face.appendChild(reverse.firstChild);
+    reverse.appendChild(face);
     const reverseFlow = reverse.querySelector('.flow-snap');
     if (reverseFlow) {
       reverseFlow.style.transition = 'none';
@@ -209,13 +220,13 @@
           spine: st.fwd ? 'left' : 'right', width, height,
           progress, grabY: this.grabY, lift: this.lift
         });
-        const dark = 0.48 * fold.depth;
+        const dark = 0.36 * fold.depth;
         body.style.clipPath = polygon(fold.leaf);
         castRoot.style.clipPath = polygon(fold.uncovered);
         placeBand(castBand, fold.cast,
           `linear-gradient(to right, rgba(0,0,0,${dark.toFixed(3)}), rgba(0,0,0,0))`);
         flapClip.style.clipPath = polygon(fold.flapSheet);
-        flapRoot.style.transform = `translate(${fold.place.x.toFixed(2)}px, ${fold.place.y.toFixed(2)}px) rotate(${fold.place.angle.toFixed(4)}rad)`;
+        flapRoot.style.transform = `matrix(${fold.matrix.map(v => v.toFixed(5)).join(',')})`;
         reverse.style.clipPath = polygon(fold.flap);
         placeBand(rollBand, fold.roll,
           `linear-gradient(to right, rgba(0,0,0,${dark.toFixed(3)}) 0%, rgba(0,0,0,${(dark * .62).toFixed(3)}) 7%, rgba(255,255,255,${(.2 * fold.depth).toFixed(3)}) 18%, rgba(0,0,0,${(dark * .4).toFixed(3)}) 40%, rgba(0,0,0,0) 100%)`);

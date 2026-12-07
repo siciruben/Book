@@ -1020,14 +1020,18 @@ function cardBegin(from, to, gesture, opts) {
 function cardSet(st, x) {
   st.x = x;
   if (st.cu) { st.cu.set(Math.min(1, Math.max(0, -x / st.w))); return; }
-  const cover = st.fwd ? 1 + x / st.w : (x + st.w) / st.w;          /* quanta parte dello schermo copre il foglio */
-  st.card.style.transform = `translate3d(${x}px,0,0)`;
+  /* Stesse regole del Curl: il foglio che si muove è la pagina di partenza, sotto c'è già quella di destinazione.
+     In avanti il foglio esce a sinistra; all'indietro esce a destra (x va da -w, foglio fermo, a 0, foglio uscito). */
+  const cover = st.fwd ? 1 + x / st.w : -x / st.w;                  /* quanta parte dello schermo copre il foglio */
+  const travel = 1 - cover;
+  st.card.classList.toggle('rev', !st.fwd);
+  st.card.style.transform = `translate3d(${st.fwd ? x : x + st.w}px,0,0)`;
   st.dim.style.opacity = (0.26 * cover).toFixed(3);
   const sh = `translate3d(${(0.16 * st.w * cover).toFixed(1)}px,0,0)`;
   $('#page').style.transform = sh; $('#runHead').style.transform = sh;
   $('#footer').style.translate = $('#ribbon').style.translate = (0.16 * st.w * cover).toFixed(1) + 'px';
   /* gli angoli si arrotondano man mano che il foglio si scosta: a pagina ferma sono già dritti, niente scatto finale */
-  st.card.style.setProperty('--cr-k', Math.min(1, Math.abs(x) / st.w * 7).toFixed(3));
+  st.card.style.setProperty('--cr-k', Math.min(1, travel * 7).toFixed(3));
   st.card.style.setProperty('--sh', (0.5 * Math.min(1, cover * 1.6)).toFixed(3));
 }
 function cardEnd(st, commit) {
