@@ -80,3 +80,7 @@ Il foglio, in Curl come in Scheda (ex «Libro») e in Dissolvi, deve sempre conc
 - **Cambio capitolo:** se il caricamento non finisce entro 5 s il foglio torna al capitolo di partenza; anche il ritorno ha un limite di 3 s.
 - **Errori:** un'eccezione durante la creazione o la chiusura del foglio non lascia nulla sullo schermo (`sweepTurn`), e prima di ogni nuovo gesto i fogli orfani vengono rimossi.
 - Nelle impostazioni l'effetto «Libro» si chiama ora «Scheda».
+
+### Blocco al cambio di capitolo (v15)
+
+Trascinando oltre il bordo del capitolo, il testo sotto il dito veniva sostituito dal capitolo nuovo. Il browser consegna `touchmove`/`touchend` al nodo da cui il tocco è partito: staccato quel nodo, gli eventi non arrivavano più a `#page` e il foglio restava fermo a metà. Ora i listener di move/end/cancel si agganciano al nodo toccato (`bindTouch`) e sopravvivono alla sostituzione del contenuto. Verificato in Chromium con swipe avanti e indietro attraverso tutti i capitoli, in Curl e in Scheda.

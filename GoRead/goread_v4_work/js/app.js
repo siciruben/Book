@@ -1888,7 +1888,21 @@ function bindReader() {
     if (drag.cu) drag.tl = p.clientY - drag.cu.startClientY;
     if (!followRaf) { followT = 0; followRaf = requestAnimationFrame(followStep); }
   };
+  /* Il browser consegna move/end al nodo da cui il tocco è partito. Se quel nodo viene tolto dalla pagina (cambio di capitolo:
+     il testo sotto il dito viene sostituito) gli eventi non arrivano più a #page e il foglio restava bloccato a metà.
+     Per questo i listener di move/end/cancel si agganciano al nodo toccato e sopravvivono anche se viene staccato. */
+  let touchNode = null;
+  const unbindTouch = () => {
+    if (!touchNode) return;
+    touchNode.removeEventListener('touchmove', onTouchMove); touchNode.removeEventListener('touchend', onTouchEnd); touchNode.removeEventListener('touchcancel', onTouchCancel);
+    touchNode = null;
+  };
+  const bindTouch = node => {
+    unbindTouch(); touchNode = node;
+    node.addEventListener('touchmove', onTouchMove, { passive: false }); node.addEventListener('touchend', onTouchEnd, { passive: true }); node.addEventListener('touchcancel', onTouchCancel, { passive: true });
+  };
   pg.addEventListener('touchstart', e => {
+    bindTouch(e.target);
     if (e.touches.length > 1) {
       /* un secondo dito: il gesto di sfoglio si annulla (il foglio torna a posto) e il tocco non vale più come tap o swipe */
       if (drag) endDrag(true);
@@ -1901,7 +1915,7 @@ function bindReader() {
     stopFx();
     if (!drag && !R.fx && !R.busy) sweepTurn();      /* eventuali fogli orfani vengono tolti prima di ogni nuovo gesto */
   }, { passive: true });
-  pg.addEventListener('touchmove', e => {
+  function onTouchMove(e) {
     if (e.touches.length > 1 || getSelection().toString().trim()) return;
     const t = touchOf(e.changedTouches); if (!t) return;
     const dx = t.clientX - tx, dy = t.clientY - ty, now = Date.now();
@@ -1920,7 +1934,7 @@ function bindReader() {
     pendingDrag = { dx, clientX: t.clientX, clientY: t.clientY };
     if (!dragFrame) dragFrame = requestAnimationFrame(paintDrag);
     if (e.cancelable) e.preventDefault();
-  }, { passive: false });
+  }
   function endDrag(cancel) {
     if (!drag) return;
     if (dragFrame) { cancelAnimationFrame(dragFrame); dragFrame = 0; paintDrag(); }
@@ -1940,18 +1954,18 @@ function bindReader() {
     };
     if (d.chap) Promise.race([d.chap.ready.then(() => true), sleep(5000).then(() => false)]).then(run); else run();   /* capitolo: si anima solo a caricamento finito (o dopo 5 s torna indietro) */
   }
-  pg.addEventListener('touchend', e => {
+  function onTouchEnd(e) {
     const t = touchOf(e.changedTouches); if (!t) return;
-    tid = null;
+    tid = null; unbindTouch();
     if (drag) { endDrag(false); return; }
     if (swiped || S.mode !== 'paged' || getSelection().toString().trim()) return;
     const dx = t.clientX - tx, dy = t.clientY - ty;
     if (Math.abs(dx) > 55 && Math.abs(dy) < 60 && Date.now() - tt < 700) { dx < 0 ? next() : prev(); }
-  }, { passive: true });
-  pg.addEventListener('touchcancel', () => { tid = null; endDrag(true); }, { passive: true });
+  }
+  function onTouchCancel() { tid = null; unbindTouch(); endDrag(true); }
   /* rete di sicurezza: se il rilascio non arriva al foglio (dito uscito dallo schermo, gesto di sistema), si chiude comunque */
-  document.addEventListener('touchend', e => { if (drag && e.touches.length === 0) { tid = null; endDrag(false); } }, { passive: true, capture: true });
-  document.addEventListener('touchcancel', () => { if (drag) { tid = null; endDrag(true); } }, { passive: true, capture: true });
+  document.addEventListener('touchend', e => { if (drag && e.touches.length === 0) { tid = null; unbindTouch(); endDrag(false); } }, { passive: true, capture: true });
+  document.addEventListener('touchcancel', () => { if (drag) { tid = null; unbindTouch(); endDrag(true); } }, { passive: true, capture: true });
   window.addEventListener('blur', () => { if (drag) { tid = null; endDrag(true); } });
   /* app in secondo piano o schermo ruotato a metà piega: il gesto si chiude, il foglio non resta a metà */
   document.addEventListener('visibilitychange', () => { if (document.hidden) { tid = null; endDrag(true); stopFx(); } });
