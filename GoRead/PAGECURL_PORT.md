@@ -66,3 +66,7 @@ Il foglio non salta più sotto il dito all'inizio del gesto: parte sempre dal bo
 - **Relayout:** ridimensionamenti e caricamento font attendono la fine della piega.
 - **Cerniera:** `lift` viene riportato nell'intervallo consentito a ogni frame, per evitare la zona morta quando il dito torna indietro.
 - Cache: `sw.js` → `goread-v23`, query `?v=12`.
+
+### Presa assoluta e ingresso morbido (v13)
+
+Nel Curl il punto di presa della piega segue ora la posizione **assoluta** del dito sul foglio, non solo il suo spostamento: partendo da una zona centrale il bordo arriva comunque sotto il dito. All'inizio del gesto l'avvicinamento è più lento (la costante di tempo parte da ~220 ms e scende a 90 ms, `followStep`), così il foglio scivola dal bordo fino al dito senza scatti. La decisione di completare/annullare al rilascio resta basata sullo spostamento (`drag.td`), quindi soglie e flick non cambiano.

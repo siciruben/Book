@@ -1835,7 +1835,9 @@ function bindReader() {
     followRaf = 0;
     if (!drag) return;
     const dt = Math.min(50, followT ? now - followT : 16); followT = now;
-    const k = 1 - Math.exp(-dt / FOLLOW_TAU);
+    /* nei primi istanti l'avvicinamento è più lento: se si parte dal centro della pagina il foglio scivola dal bordo fino al dito, senza strappo */
+    const tau = drag.cu ? FOLLOW_TAU + 130 * Math.exp(-(now - drag.t0) / 260) : FOLLOW_TAU;
+    const k = 1 - Math.exp(-dt / tau);
     const ex = drag.tx - drag.x;
     const nx = Math.abs(ex) < 0.25 ? drag.tx : drag.x + ex * k;
     let more = nx !== drag.tx;
@@ -1852,7 +1854,15 @@ function bindReader() {
     if (!drag || !pendingDrag) return;
     const p = pendingDrag; pendingDrag = null;
     const w = drag.w, off = p.dx - Math.sign(p.dx) * 10;
-    drag.tx = drag.fwd ? clamp(Math.min(0, off), -w, 0) : clamp(Math.max(0, off) - w, -w, 0);
+    /* td: posizione «a spostamento», usata solo per decidere se completare o annullare al rilascio */
+    drag.td = drag.fwd ? clamp(Math.min(0, off), -w, 0) : clamp(Math.max(0, off) - w, -w, 0);
+    if (drag.cu) {
+      /* curl: il punto di presa della piega segue la posizione ASSOLUTA del dito (non solo lo spostamento),
+         quindi anche partendo dal centro il bordo arriva sotto il dito; l'ingresso è ammorbidito da followStep */
+      const hand = clamp(p.clientX - drag.rdLeft, 0, w);
+      const prog = (drag.fwd ? w - hand : hand) / (2 * w);
+      drag.tx = drag.fwd ? -prog * w : -(1 - prog) * w;
+    } else drag.tx = drag.td;
     if (drag.cu) drag.tl = p.clientY - drag.cu.startClientY;
     if (!followRaf) { followT = 0; followRaf = requestAnimationFrame(followStep); }
   };
@@ -1881,9 +1891,9 @@ function bindReader() {
       if (edge && (ns < 0 || ns > R.book.spine.length - 1)) return;
       hideBack(); clearTemp(); hideBars(); if (R.chrome) setChrome(false);
       drag = edge ? chapBegin(fwd ? 1 : -1, { clientY: ty }) : cardBegin(R.page, to, { clientY: ty });
-      R.drag = drag; drag.x0 = dx; drag.tx = drag.x; drag.tl = 0; followT = 0; swiped = true;
+      R.drag = drag; drag.x0 = dx; drag.tx = drag.td = drag.x; drag.tl = 0; drag.t0 = performance.now(); drag.rdLeft = rd.getBoundingClientRect().left; followT = 0; swiped = true;
     }
-    pendingDrag = { dx, clientY: t.clientY };
+    pendingDrag = { dx, clientX: t.clientX, clientY: t.clientY };
     if (!dragFrame) dragFrame = requestAnimationFrame(paintDrag);
     if (e.cancelable) e.preventDefault();
   }, { passive: false });
@@ -1892,7 +1902,7 @@ function bindReader() {
     if (dragFrame) { cancelAnimationFrame(dragFrame); dragFrame = 0; paintDrag(); }
     const d = drag; drag = null; R.drag = null; pendingDrag = null;
     if (followRaf) { cancelAnimationFrame(followRaf); followRaf = 0; }
-    const tx = d.tx != null ? d.tx : d.x;      /* la decisione usa dove è il dito, l'animazione parte da ciò che si vede */
+    const tx = d.td != null ? d.td : d.x;      /* la decisione usa dove è il dito, l'animazione parte da ciò che si vede */
     const progress = d.fwd ? -tx / d.w : (tx + d.w) / d.w;
     /* la velocità conta solo se il dito era ancora in movimento al rilascio: se si è fermato, un vecchio valore non deve far scattare la pagina */
     const v = Date.now() - lastT > 90 ? 0 : vx;
