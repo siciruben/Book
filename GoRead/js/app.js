@@ -11,13 +11,14 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const raf = () => new Promise(r => requestAnimationFrame(() => r()));
 const cssq = s => (window.CSS && CSS.escape) ? CSS.escape(s) : String(s).replace(/["\\]/g, '\\$&');
 const nf = n => Number(n).toLocaleString('it-IT');
-const ic = (d, w = 22) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+const ICON_SW = 2; // spessore del tratto delle icone (unico punto da ritoccare)
+const ic = (d, w = 22) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="${ICON_SW}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const I = {
-  back: ic('<path d="M15 5l-7 7 7 7"/>'),
-  list: ic('<path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01"/>'),
-  search: ic('<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/>'),
-  mark: ic('<path d="M7 4h10a1 1 0 0 1 1 1v15l-6-4-6 4V5a1 1 0 0 1 1-1z"/>'),
-  more: ic('<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>'),
+  back: ic('<path d="M14.5 5.5 8 12l6.5 6.5"/>'),
+  list: ic('<path d="M4.5 6.5h15M4.5 12h15M4.5 17.5h9"/>'),
+  search: ic('<circle cx="10.5" cy="10.5" r="6.2"/><path d="m15.2 15.2 5 5"/>'),
+  mark: ic('<path d="M7.5 3.8h9A1.5 1.5 0 0 1 18 5.3v15.2l-6-4.3-6 4.3V5.3a1.5 1.5 0 0 1 1.5-1.5z"/>'),
+  more: ic('<circle cx="5.5" cy="12" r="1.2" fill="currentColor"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/><circle cx="18.5" cy="12" r="1.2" fill="currentColor"/>'),
   grid: ic('<rect x="4" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2"/>'),
   rows: ic('<rect x="4" y="5" width="16" height="5" rx="1.2"/><rect x="4" y="14" width="16" height="5" rx="1.2"/>'),
   x: ic('<path d="M6 6l12 12M18 6 6 18"/>'),
@@ -27,9 +28,9 @@ const I = {
   copy: ic('<rect x="8" y="8" width="11" height="12" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>'),
   note: ic('<path d="M5 5h14v10l-5 5H5z"/><path d="M14 20v-5h5M8 9h8M8 12.5h4"/>'),
   trash: ic('<path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/>'),
-  home: ic('<path d="M4 11.2 12 4.5l8 6.7V19a1 1 0 0 1-1 1h-4.2v-5.2H9.2V20H5a1 1 0 0 1-1-1z"/>', 24),
-  shelf: ic('<rect x="3.5" y="5.5" width="4" height="14.5" rx=".8"/><rect x="9.5" y="3.5" width="4" height="16.5" rx=".8"/><path d="m15.2 6.4 3.7-1 2.9 12.6-3.7 1z"/>', 24),
-  stats: ic('<path d="M6 20V11M12 20V4.5M18 20v-6.5"/>', 24),
+  home: ic('<path d="M4 10.6 12 4l8 6.6V19a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 19z"/>', 24),
+  shelf: ic('<path d="M5 4.5v15M10.2 4.5v15M15.4 5.2l4 14.3"/>', 24),
+  stats: ic('<path d="m3.8 17.8 5.6-5.6 3.6 3.4 7.2-8.4"/>', 24),
   plus: ic('<path d="M12 5v14M5 12h14" stroke-width="2.2"/>'),
   share: ic('<path d="M12 15.5V4M8 8l4-4 4 4M5 12v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>')
 };
