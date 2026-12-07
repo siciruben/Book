@@ -1036,7 +1036,7 @@ function cardEnd(st, commit) {
 }
 function cardAnimate(st, toX, dur, commit, then) {
   const x0 = st.x, t0 = performance.now();
-  const ease = t => 1 - Math.pow(1 - t, 3.2);
+  const ease = st.io ? (t => t * t * t * (t * (6 * t - 15) + 10)) : (t => 1 - Math.pow(1 - t, 3.2));   /* curl: partenza e arrivo dolci */
   let raf = 0, over = false;
   const finish = () => { if (over) return; over = true; cancelAnimationFrame(raf); cardEnd(st, commit); if (R.fx === finish) R.fx = null; if (then) then(); };
   R.fx = finish;
@@ -1049,7 +1049,8 @@ function cardAnimate(st, toX, dur, commit, then) {
 }
 function turnFx(from, to) {
   const st = cardBegin(from, to);
-  cardAnimate(st, st.fwd ? -st.w : 0, st.cu ? 900 : 420, true);
+  if (st.cu) st.io = true;
+  cardAnimate(st, st.fwd ? -st.w : 0, st.cu ? 850 : 420, true);
 }
 /* Dissolvenza incrociata: la pagina nuova è già sotto, la copia della vecchia svanisce sopra (nessun lampo di vuoto) */
 function fadeFx(from, to) {
