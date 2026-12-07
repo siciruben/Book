@@ -503,5 +503,6 @@ input,textarea,select{font-size:16px;-webkit-user-select:text;user-select:text}
 .bkcard{gap:14px}
 .bkcard .row{flex-wrap:wrap}
 
-/* striscia dietro al lettore: fa aggiornare il colore della barra di stato su iPhone */
-#sbTint{display:none;position:fixed;top:0;left:0;right:0;height:12px;z-index:44}
+/* iOS prende il colore della barra di stato dall'elemento fisso più in alto, al centro del bordo superiore:
+   la striscia deve stare SOPRA al lettore, essere larga quanto lo schermo, opaca e alta più di 10px */
+#sbTint{display:none;position:fixed;top:0;left:0;right:0;height:11px;z-index:2147483000;pointer-events:none}
