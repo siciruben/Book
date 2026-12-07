@@ -1790,6 +1790,7 @@ function bindReader() {
       hideBack(); clearTemp(); hideBars(); if (R.chrome) setChrome(false);
       drag = cardBegin(R.page, to); drag.x0 = dx; swiped = true;
     }
+    if (drag.cu) drag.cu.ty = t.clientY - drag.cu.top;
     const w = drag.w, off = dx - Math.sign(dx) * 10;
     cardSet(drag, drag.fwd ? clamp(Math.min(0, off), -w, 0) : clamp(Math.max(0, off) - w, -w, 0));
     if (e.cancelable) e.preventDefault();

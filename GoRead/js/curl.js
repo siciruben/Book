@@ -5,24 +5,29 @@
 (function () {
   const VS = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
   const FS = `precision highp float;
-uniform vec2 uRes,uN;uniform float uDpr,uQ,uMax,uR;uniform vec3 uPaper;uniform sampler2D uTex;
+uniform vec2 uRes,uN;uniform float uDpr,uQ,uMax,uR,uCone;uniform vec3 uPaper;uniform sampler2D uTex;
 const float PI=3.14159265;
+float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
 void main(){
   vec2 p=vec2(gl_FragCoord.x,uRes.y*uDpr-gl_FragCoord.y)/uDpr, n=uN, t=vec2(-n.y,n.x);
-  float u=dot(p,n)-uQ, L=uMax-uQ, s=-1., sh=1., a=0.;
-  float fade=smoothstep(0.,uR,L);
-  if(u<0.){ float s2=PI*uR-u; if(s2<=L){ s=s2; sh=.93-.05*clamp(-u/(2.*uR),0.,1.); a=clamp(L-s2+.5,0.,1.); }
-            else a=.30*exp(-(s2-L)/(.7*uR+8.))*fade; }
-  else if(u<=uR){ float q=asin(u/uR), s2=PI*uR-uR*q;
-    if(s2<=L){ s=s2; float th=s2/uR; sh=.74+.26*sin(th)+.14*exp(-pow((th-2.25)/.24,2.)); a=1.; }
-    else { s2=uR*q; if(s2<=L){ s=s2; sh=.70+.18*sin(s2/uR); a=clamp(L-s2+.5,0.,1.); } } }
-  else a=.34*exp(-(u-uR)/(.9*uR+10.))*fade;
+  float k=clamp(dot(p,t)/uRes.y,0.,1.);
+  float R=uR*(1.+uCone*(k-.5));                       /* raggio che varia lungo la piega: rotolo a cono, come nei progetti 3D */
+  float u=dot(p,n)-uQ, L=uMax-uQ, s=-1., sh=1., a=0., fade=smoothstep(0.,uR,L);
+  if(u<0.){ float s2=PI*R-u; if(s2<=L){ s=s2; sh=.95-.06*clamp(-u/(2.*R),0.,1.)-.05*exp(u/(.5*R)); a=clamp(L-s2+.5,0.,1.); }
+            else a=.26*exp(-(s2-L)/(.8*R+10.))*fade; }
+  else if(u<=R){ float q=asin(u/R), s2=PI*R-R*q;
+    if(s2<=L){ s=s2; float th=s2/R; sh=.80+.20*sin(th)+.11*exp(-pow((th-2.3)/.26,2.)); a=1.; }
+    else { s2=R*q; if(s2<=L){ s=s2; sh=.72+.16*sin(s2/R); a=clamp(L-s2+.5,0.,1.); } } }
+  else a=.36*exp(-(u-R)/(1.1*R+14.))*fade*smoothstep(0.,.35*R,u-R+2.);
   vec4 col=vec4(0.,0.,0.,a);
   if(s>=0.){
     vec2 src=t*dot(p,t)+n*(uQ+s);
     if(src.x<0.||src.y<0.||src.x>uRes.x||src.y>uRes.y) discard;
     float ink=texture2D(uTex,src/uRes).a;
-    vec3 c=uPaper*sh; c=mix(c,c*.72,ink*.16);
+    vec3 c=uPaper*sh;
+    c*=1.-.035*h(floor(p*uDpr));                      /* grana della carta */
+    c=mix(c,c*.80,ink*.10);                           /* solo un accenno del testo sul retro */
+    c*=1.-.16*smoothstep(1.6,0.,L-s);                 /* bordo libero del foglio */
     col=vec4(c*a,a);
   }
   gl_FragColor=col;
@@ -71,16 +76,20 @@ void main(){
     const U = n => gl.getUniformLocation(pr, n);
     gl.uniform2f(U('uRes'), W, H); gl.uniform1f(U('uDpr'), dpr); gl.uniform3f(U('uPaper'), m[0] / 255, m[1] / 255, m[2] / 255);
 
-    const ang = .24, N = [Math.cos(ang), Math.sin(ang)], R = Math.max(26, Math.min(64, W * .085));
-    const qs = [[0, 0], [W, 0], [W, H], [0, H]].map(c => c[0] * N[0] + c[1] * N[1]);
-    const qmax = Math.max(...qs), qmin = Math.min(...qs), qEnd = (qmin + qmax) / 2 - Math.PI * R / 2 - R;
-    gl.uniform2f(U('uN'), N[0], N[1]); gl.uniform1f(U('uR'), R); gl.uniform1f(U('uMax'), qmax);
-    const uQ = U('uQ');
+    const R = Math.max(24, Math.min(58, W * .075)), uQ = U('uQ'), uN = U('uN'), uMax = U('uMax'), uCone = U('uCone'), P = [[0, 0], [W, 0], [W, H], [0, H]];
+    let ang = .3;
+    gl.uniform1f(U('uR'), R);
     card.parentNode.append(cv);
     st.cu = {
-      cv,
+      cv, top: rd.getBoundingClientRect().top,
       set(c) {
-        const q = qmax - c * (qmax - qEnd), poly = [], P = [[0, 0], [W, 0], [W, H], [0, H]];
+        /* la piega si inclina verso il punto in cui tieni il dito (o dall'angolo basso nel tocco semplice) */
+        const ty = this.ty == null ? H * (.92 - .55 * c) : this.ty, want = Math.max(-.62, Math.min(.62, (ty / H - .5) * 1.5));
+        ang += (want - ang) * (this.ty == null ? .35 : .3);
+        const N = [Math.cos(ang), Math.sin(ang)], qs = P.map(c2 => c2[0] * N[0] + c2[1] * N[1]);
+        const qmax = Math.max(...qs), qmin = Math.min(...qs), qEnd = (qmin + qmax) / 2 - Math.PI * R / 2 - R * 1.4;
+        gl.uniform2f(uN, N[0], N[1]); gl.uniform1f(uMax, qmax); gl.uniform1f(uCone, Math.max(-.7, Math.min(.7, ang * 1.8)));
+        const q = qmax - c * (qmax - qEnd), poly = [];
         for (let i = 0; i < 4; i++) {         /* taglio del rettangolo lungo la piega: resta la parte ancora piatta */
           const a = P[i], b = P[(i + 1) % 4], da = a[0] * N[0] + a[1] * N[1] - q, db = b[0] * N[0] + b[1] * N[1] - q;
           if (da <= 0) poly.push(a);
