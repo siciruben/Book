@@ -29,3 +29,12 @@ La limitazione che attenuava lo spostamento verticale della mano è stata rimoss
 ### Foglio completo e sfoglio bidirezionale
 
 L'effetto Curl applica ora la piega all'intero foglio del lettore: testata del capitolo, testo, indicatore del tempo residuo e segnalibro viaggiano insieme. La pagina sorgente è sempre `from`, anche nello sfoglio all'indietro; la pagina di destinazione resta sotto al foglio. Gli overlay sono contenuti nei limiti del lettore per mantenere il foglio vincolato alla sua area.
+
+
+### Cerniera al dorso (v6)
+
+Il foglio è ora incernierato come la pagina di un libro. La linea di piega può inclinarsi seguendo il dito, ma non può mai attraversare il bordo del dorso: entrambi gli angoli del dorso restano sempre sul lato fisso della piega. Il limite del movimento verticale (`lift`) è calcolato in forma chiusa in `foldGeometry`, quindi non serve alcuna iterazione. La parte ripiegata è inoltre ritagliata nelle coordinate del foglio (`flapClip`, non ruotato), così non esce oltre dorso e margini del lettore.
+
+### Pagina di sfondo all'indietro (v6)
+
+In `cardBegin` la pagina di destinazione viene mostrata sotto il foglio in entrambe le direzioni (prima solo in avanti, quindi tornando indietro sotto restava la pagina corrente). In `cardEnd`, se il gesto è annullato, si ripristina la pagina di partenza.

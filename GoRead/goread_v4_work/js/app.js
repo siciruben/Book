@@ -1010,7 +1010,7 @@ function cardBegin(from, to, gesture) {
   body.appendChild(rh); body.appendChild(c); if (ft) body.appendChild(ft); if (rb) body.appendChild(rb); card.append(body);
   const w = rd.clientWidth;
   rd.append(dim, card);
-  if (fwd) flowTo(to);               /* sotto compare già la pagina nuova */
+  flowTo(to);                        /* sotto compare già la pagina di destinazione, in avanti e all'indietro */
   const st = { fwd, from, to, w, card, dim, x: fwd ? 0 : -w, done: false };
   if (S.turn === 'curl' && window.GoCurl && GoCurl.init(st, card, rd, { clientY: gesture && gesture.clientY, stride: R.VW + R.G })) dim.style.display = 'none';   /* piega geometrica che segue il punto di presa */
   cardSet(st, st.x);
@@ -1033,8 +1033,7 @@ function cardEnd(st, commit) {
   if (st.done) return; st.done = true;
   st.card.remove(); st.dim.remove(); if (st.cu) st.cu.end();
   $('#page').style.transform = ''; $('#runHead').style.transform = ''; $('#footer').style.translate = ''; $('#footer').style.zIndex = ''; $('#ribbon').style.translate = '';
-  if (st.fwd && !commit) flowTo(st.from);
-  if (!st.fwd && commit) flowTo(st.to);
+  if (!commit) flowTo(st.from);       /* annullato: si torna alla pagina di partenza (in commit resta già la destinazione) */
   syncRibbon(false);
 }
 function cardAnimate(st, toX, dur, commit, then) {

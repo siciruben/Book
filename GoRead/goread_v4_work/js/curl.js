@@ -60,10 +60,22 @@
     // Keep the hand point faithful to the pointer's vertical travel. The old
     // lean limiter increasingly suppressed diagonal drags near the corner,
     // making the crease appear detached from the finger.
-    const point = {
-      x: reached,
-      y: clamp(input.grabY + input.lift, -height * 0.75, height * 1.75)
-    };
+    // HINGE: the sheet is bound to the spine like a book page. The crease may
+    // tilt with the finger, but it can never cross the spine edge: both spine
+    // corners must stay on the leaf side. For a spine corner S the signed side
+    // of the crease is  A + B*lift - lift^2/2  (A > 0, B = S.y - grabY), which
+    // is >= 0 on an interval around lift = 0, so the allowed lift is analytic.
+    const gap = Math.abs(reached - grab.x);
+    const midX = (grab.x + reached) / 2;
+    const A = Math.abs(spineX - midX) * gap;
+    let lo = -Infinity, hi = Infinity;
+    for (const sy of [0, height]) {
+      const B = sy - input.grabY, root = Math.sqrt(B * B + 2 * A);
+      lo = Math.max(lo, B - root);
+      hi = Math.min(hi, B + root);
+    }
+    const lift = clamp(input.lift, lo, hi);
+    const point = { x: reached, y: input.grabY + lift };
     const normal = { x: point.x - grab.x, y: point.y - grab.y };
     const middle = { x: (grab.x + point.x) / 2, y: (grab.y + point.y) / 2 };
     const page = [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: height }, { x: 0, y: height }];
@@ -74,11 +86,19 @@
     const carry = p => reflect(mirror(p), middle, normal);
     const origin = carry({ x: 0, y: 0 });
     const along = carry({ x: 1, y: 0 });
+    // Where the folded flap really lies on the sheet (reflection of the
+    // uncovered part across the crease), bounded by the sheet itself so it
+    // can never poke out past the spine or the reader edges.
+    let flapSheet = uncovered.map(p => reflect(p, middle, normal));
+    flapSheet = clipHalfPlane(flapSheet, p => p.x);
+    flapSheet = clipHalfPlane(flapSheet, p => width - p.x);
+    flapSheet = clipHalfPlane(flapSheet, p => p.y);
+    flapSheet = clipHalfPlane(flapSheet, p => height - p.y);
     const depth = Math.sin(Math.PI * progress);
     const span = SHADOW_SPAN * width * depth;
     const reach = 2 * Math.hypot(width, height);
     return {
-      leaf, uncovered, flap: uncovered.map(mirror),
+      leaf, uncovered, flap: uncovered.map(mirror), flapSheet,
       place: { x: origin.x, y: origin.y, angle: Math.atan2(along.y - origin.y, along.x - origin.x) },
       roll: strip(mirror(middle), { x: -normal.x, y: normal.y }, span * ROLL_SHARE, reach),
       cast: strip(middle, normal, span, reach),
@@ -131,13 +151,22 @@
     // The existing page remains the resting face. The reverse face is a
     // snapshot of that same sheet; the live reader underneath shows the
     // destination page. Keeping these separate avoids swapping page content.
-    const flapRoot = document.createElement('div');
-    Object.assign(flapRoot.style, {
+    // flapClip is NOT transformed: it clips the rotated flap in sheet
+    // coordinates, so the flap stays inside the hinged sheet.
+    const flapClip = document.createElement('div');
+    Object.assign(flapClip.style, {
       position: 'absolute', left: `${pageLeft}px`, top: `${pageTop}px`,
       width: `${width}px`, height: `${height}px`, zIndex: '6',
+      pointerEvents: 'none', overflow: 'hidden'
+    });
+    const flapRoot = document.createElement('div');
+    Object.assign(flapRoot.style, {
+      position: 'absolute', left: '0px', top: '0px',
+      width: `${width}px`, height: `${height}px`,
       pointerEvents: 'none', overflow: 'hidden', transformOrigin: '0 0',
       willChange: 'transform'
     });
+    flapClip.append(flapRoot);
     const reverse = body.cloneNode(true);
     Object.assign(reverse.style, {
       left: '0px', top: '0px', width: `${width}px`, height: `${height}px`,
@@ -162,7 +191,7 @@
 
     const rollBand = makeBand(document, 'pc-curl-roll');
     reverse.append(rollBand);
-    rd.append(castRoot, flapRoot);
+    rd.append(castRoot, flapClip);
 
     // The source face is clipped to the un-folded half. The reverse face is
     // transformed and clipped independently, just as a physical sheet is.
@@ -185,6 +214,7 @@
         castRoot.style.clipPath = polygon(fold.uncovered);
         placeBand(castBand, fold.cast,
           `linear-gradient(to right, rgba(0,0,0,${dark.toFixed(3)}), rgba(0,0,0,0))`);
+        flapClip.style.clipPath = polygon(fold.flapSheet);
         flapRoot.style.transform = `translate(${fold.place.x.toFixed(2)}px, ${fold.place.y.toFixed(2)}px) rotate(${fold.place.angle.toFixed(4)}rad)`;
         reverse.style.clipPath = polygon(fold.flap);
         placeBand(rollBand, fold.roll,
@@ -195,7 +225,7 @@
         body.style.willChange = '';
         body.style.overflow = '';
         castRoot.remove();
-        flapRoot.remove();
+        flapClip.remove();
       }
     };
     st.cu = api;
