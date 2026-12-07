@@ -810,6 +810,8 @@ function syncStatusBar(rt) {
     m.content = bg || m.dataset.app;
   });
   document.documentElement.style.backgroundColor = document.body.style.backgroundColor = bg;
+  /* anche lo sfondo di base dell'app (quello di «Oggi») prende il colore del tema finché si legge */
+  if (bg) document.documentElement.style.setProperty('--bg', bg); else document.documentElement.style.removeProperty('--bg');
   document.documentElement.style.colorScheme = rt ? getComputedStyle($('#reader')).colorScheme : '';
   repaintStatusBar(bg);
 }
