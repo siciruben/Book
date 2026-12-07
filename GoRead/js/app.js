@@ -802,10 +802,19 @@ let saveT;
 function queueSave() { clearTimeout(saveT); saveT = setTimeout(saveNow, 700); }
 async function saveNow() { clearTimeout(saveT); if (R.rec) { try { await DB.put(R.rec); } catch (e) { console.error(e); } } }
 
+/* La barra di stato (iPhone) segue il tema di lettura; rt = null ripristina i colori dell'app. */
+function syncStatusBar(rt) {
+  const bg = rt ? getComputedStyle($('#reader')).getPropertyValue('--bg').trim() : '';
+  $$('meta[name="theme-color"]').forEach(m => {
+    if (!m.dataset.app) m.dataset.app = m.content;
+    m.content = bg || m.dataset.app;
+  });
+  document.documentElement.style.backgroundColor = document.body.style.backgroundColor = bg;
+}
 function applyPrefs() {
   const rd = $('#reader'), rt = resolveTheme();
   rd.dataset.rt = rt;
-  if (!rd.hidden) $('#sheetHost').dataset.rt = rt;
+  if (!rd.hidden) { $('#sheetHost').dataset.rt = rt; syncStatusBar(rt); }
   rd.style.setProperty('--rfont', curFont().css);
   rd.style.setProperty('--rlh', S.lh);
   const fl = $('#flow');
@@ -824,7 +833,7 @@ async function openReader(id, at) {
     R.book = await EPUB.load(buf);
   } catch (e) {
     console.error(e); toast('Impossibile aprire il libro: ' + niceErr(e), 5000);
-    rd.hidden = true; $('#library').hidden = false; return;
+    rd.hidden = true; $('#library').hidden = false; syncStatusBar(null); return;
   }
   R.rec = rec; rec.opened = Date.now();
   { const k = dayKey(); S.sess[k] = (S.sess[k] || 0) + 1; saveS(); }
@@ -849,6 +858,7 @@ async function closeReader() {
   R.pcTok++; R.pc = null; R.book = null; R.ch = null; R.rec = null;
   $('#reader').hidden = true; $('#library').hidden = false;
   $('#sheetHost').removeAttribute('data-rt');
+  syncStatusBar(null);
   $$('#sheetHost .sheet-wrap').forEach(s => s.close());
   renderLibrary();
 }
@@ -2089,15 +2099,26 @@ async function exportBackup(full) {
     zip.file('manifest.json', JSON.stringify({ app: 'goread', format: BK_FORMAT, mode: full ? 'full' : 'data', created: new Date().toISOString(), books: books.length }));
     zip.file('settings.json', JSON.stringify(S));
     zip.file('books.json', JSON.stringify(books.map(bkUser)));
+    const skipped = [];
     if (full) {
       let i = 0;
       for (const b of books) {
         toast(`Preparo i libri… ${++i} di ${books.length}`, 0);
         const rec = Object.assign({}, b); delete rec.cover; delete rec.cum;
-        if (b.cover) { rec.coverType = b.cover.type || 'image/jpeg'; zip.file(`books/${b.id}/cover`, b.cover, { compression: 'STORE' }); }
+        /* si legge tutto subito: su iPhone un Blob salvato può risultare illeggibile e non deve far fallire l'intero backup */
+        if (b.cover) {
+          try {
+            const img = await new Response(b.cover).arrayBuffer();
+            rec.coverType = b.cover.type || 'image/jpeg'; zip.file(`books/${b.id}/cover`, img, { compression: 'STORE' });
+          } catch (e) { console.warn('copertina non leggibile', b.title, e); }
+        }
         zip.file(`books/${b.id}/record.json`, JSON.stringify(rec));
-        const buf = await DB.file(b.id);
-        if (buf) zip.file(`books/${b.id}/book.epub`, buf, { compression: 'STORE' });
+        try {
+          let buf = await DB.file(b.id);
+          if (buf instanceof Blob) buf = await new Response(buf).arrayBuffer();
+          if (!buf) throw new Error('file assente');
+          zip.file(`books/${b.id}/book.epub`, buf, { compression: 'STORE' });
+        } catch (e) { console.warn('EPUB non leggibile', b.title, e); skipped.push(b.title); }
         await sleep(0);
       }
     }
@@ -2105,7 +2126,7 @@ async function exportBackup(full) {
     $('#toast').classList.remove('on');
     const name = `goread-backup-${dayKey()}${full ? '-completo' : ''}.zip`;
     /* il pulsante dà un nuovo gesto dell'utente: serve al foglio di condivisione di iPhone */
-    const s = openSheet('Backup pronto', `<p class="muted" style="margin:0"><b>${esc(name)}</b><br>${bkSize(blob.size)}</p><div class="row end"><button class="btn" data-no>Chiudi</button><button class="btn primary" data-go>${navigator.canShare ? 'Condividi o salva' : 'Scarica'}</button></div>`);
+    const s = openSheet('Backup pronto', `<p class="muted" style="margin:0"><b>${esc(name)}</b><br>${bkSize(blob.size)}</p>${skipped.length ? `<p style="margin:0"><b>Attenzione:</b> questi libri non sono nel backup perché il file non si legge: ${esc(skipped.join(', '))}</p>` : ''}<div class="row end"><button class="btn" data-no>Chiudi</button><button class="btn primary" data-go>${navigator.canShare ? 'Condividi o salva' : 'Scarica'}</button></div>`);
     $('[data-no]', s).onclick = () => s.close();
     $('[data-go]', s).onclick = async () => { if (await bkDeliver(blob, name)) s.close(); };
   } catch (e) { console.error(e); toast('Non sono riuscito a creare il backup: ' + ((e && e.message) || e), 6500); }
