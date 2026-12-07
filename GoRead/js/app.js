@@ -978,18 +978,32 @@ const pageEnd = p => { const j = (p + 1) * R.cols; return j < R.ncols ? R.starts
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 function stopFx() { if (R.fx) { const f = R.fx; R.fx = null; f(); } }
 function flowTo(p) { const f = $('#flow'); f.style.transition = 'none'; f.style.transform = `translate3d(${-p * (R.VW + R.G)}px,0,0)`; void f.offsetWidth; f.style.transition = ''; }
+/* posizione esatta (anche frazionaria) della pagina: offsetLeft/Top arrotondano e la copia risultava spostata di mezzo pixel */
+function placeBody(body, rd, pg) {
+  const a = rd.getBoundingClientRect(), b = pg.getBoundingClientRect();
+  Object.assign(body.style, { left: (b.left - a.left) + 'px', top: (b.top - a.top) + 'px', width: b.width + 'px', height: b.height + 'px' });
+}
+/* copia del testo in basso («Mancano 13 minuti…») che viaggia insieme alla pagina */
+function footClone() {
+  if ($('#reader').classList.contains('chrome-on')) return null;
+  const f = mk('pc-ft'); f.textContent = $('#footer').textContent; return f;
+}
 const mk = (cls) => { const d = document.createElement('div'); d.className = cls; return d; };
 /* Stile "Libri" di iOS: la pagina è un foglio con gli angoli arrotondati che scivola via sopra quella successiva (o ritorna da sinistra) */
 function cardBegin(from, to) {
   const fwd = to > from, rd = $('#reader'), pg = $('#page'), flow = $('#flow');
   const card = mk('pcard'), dim = mk('pc-dim'), rh = mk('pc-rh'), body = mk('pc-pg');
   rh.textContent = $('#runHead').textContent;
-  Object.assign(body.style, { left: pg.offsetLeft + 'px', top: pg.offsetTop + 'px', width: pg.offsetWidth + 'px', height: pg.offsetHeight + 'px' });
+  const ft = footClone();
+  const cardPg = fwd ? from : to, underPg = fwd ? to : from;
+  const rb = bmOnPage(cardPg) ? mk('pc-rb') : null;      /* il segnalibro viaggia con la pagina a cui appartiene */
+  setRibbon(!!bmOnPage(underPg), false);
+  placeBody(body, rd, pg);
   const c = flow.cloneNode(true);
   c.removeAttribute('id'); c.className = 'flow-snap ' + flow.className;
   const cs = getComputedStyle(flow);   /* Safari su iPhone non sempre eredita --rsize nella copia: si fissano i valori */
   Object.assign(c.style, { transition: 'none', opacity: 1, transform: `translate3d(${-(fwd ? from : to) * (R.VW + R.G)}px,0,0)`, fontSize: cs.fontSize, lineHeight: cs.lineHeight, fontFamily: cs.fontFamily });
-  body.appendChild(c); card.append(rh, body);
+  body.appendChild(c); card.append(rh, body); if (ft) card.append(ft); if (rb) card.append(rb);
   const w = rd.clientWidth;
   rd.append(dim, card);
   if (fwd) flowTo(to);               /* sotto compare già la pagina nuova */
@@ -1004,14 +1018,18 @@ function cardSet(st, x) {
   st.dim.style.opacity = (0.26 * cover).toFixed(3);
   const sh = `translate3d(${(0.16 * st.w * cover).toFixed(1)}px,0,0)`;
   $('#page').style.transform = sh; $('#runHead').style.transform = sh;
+  $('#footer').style.translate = $('#ribbon').style.translate = (0.16 * st.w * cover).toFixed(1) + 'px';
+  /* gli angoli si arrotondano man mano che il foglio si scosta: a pagina ferma sono già dritti, niente scatto finale */
+  st.card.style.setProperty('--cr-k', Math.min(1, Math.abs(x) / st.w * 7).toFixed(3));
   st.card.style.setProperty('--sh', (0.5 * Math.min(1, cover * 1.6)).toFixed(3));
 }
 function cardEnd(st, commit) {
   if (st.done) return; st.done = true;
   st.card.remove(); st.dim.remove();
-  $('#page').style.transform = ''; $('#runHead').style.transform = '';
+  $('#page').style.transform = ''; $('#runHead').style.transform = ''; $('#footer').style.translate = ''; $('#ribbon').style.translate = '';
   if (st.fwd && !commit) flowTo(st.from);
   if (!st.fwd && commit) flowTo(st.to);
+  syncRibbon(false);
 }
 function cardAnimate(st, toX, dur, commit, then) {
   const x0 = st.x, t0 = performance.now();
@@ -1036,11 +1054,14 @@ function fadeFx(from, to) {
   const ov = mk('pcard'), rh = mk('pc-rh'), body = mk('pc-pg');
   ov.style.borderRadius = '0'; ov.style.boxShadow = 'none';
   rh.textContent = $('#runHead').textContent;
-  Object.assign(body.style, { left: pg.offsetLeft + 'px', top: pg.offsetTop + 'px', width: pg.offsetWidth + 'px', height: pg.offsetHeight + 'px' });
+  const ft = footClone();
+  const rb = $('#ribbon').classList.contains('on') ? mk('pc-rb') : null;
+  setRibbon(!!bmOnPage(to), false);
+  placeBody(body, rd, pg);
   const c = flow.cloneNode(true), cs = getComputedStyle(flow);
   c.removeAttribute('id'); c.className = 'flow-snap ' + flow.className;
   Object.assign(c.style, { transition: 'none', opacity: 1, transform: `translate3d(${-from * (R.VW + R.G)}px,0,0)`, fontSize: cs.fontSize, lineHeight: cs.lineHeight, fontFamily: cs.fontFamily });
-  body.appendChild(c); ov.append(rh, body);
+  body.appendChild(c); ov.append(rh, body); if (ft) ov.append(ft); if (rb) ov.append(rb);
   flowTo(to);
   rd.append(ov);
   const a = ov.animate({ opacity: [1, 0] }, { duration: 280, easing: 'ease-in-out', fill: 'forwards' });
@@ -1155,11 +1176,18 @@ function onPos(cause) {
   R.lastAct = Date.now();
   updateChrome(); queueSave();
 }
-function bmHere() {
-  const s = visStart(), e = Math.max(visEnd(), s + 1);
-  return R.rec.bookmarks.find(b => b.spine === R.spine && b.off >= s && b.off < e);
+const bmIn = (s, e) => R.rec.bookmarks.find(b => b.spine === R.spine && b.off >= s && b.off < Math.max(e, s + 1));
+const bmHere = () => bmIn(visStart(), visEnd());
+const bmOnPage = p => bmIn(pageStart(p), pageEnd(p));
+/* il nastro scende dall'alto quando il segnalibro nasce e risale quando viene tolto; nei cambi pagina compare senza animazione */
+function setRibbon(on, animate) {
+  const rb = $('#ribbon');
+  rb.classList.toggle('anim', !!animate);
+  void rb.offsetWidth;
+  rb.classList.toggle('on', !!on);
 }
-function updateChrome() {
+const syncRibbon = animate => setRibbon(!!bmHere(), animate);
+function updateChrome(animateRibbon) {
   const r = R.rec, G = R.Gpos, info = chapInfo(G);
   $('#runHead').textContent = info.k < 0 ? r.title : info.label;
   $('#footer').textContent = footerText(info, G);
@@ -1169,7 +1197,7 @@ function updateChrome() {
   $('#scrubR').textContent = left < 1 ? 'Meno di 1 min' : 'Mancano ' + fmtMin(left);
   $('#scrub').style.setProperty('--p', ($('#scrub').value / 10) + '%');
   const bm = bmHere();
-  $('#ribbon').hidden = !bm;
+  if (!R.fx) setRibbon(!!bm, animateRibbon === true);
   $('#bMark').classList.toggle('on', !!bm);
   $('#bMark').setAttribute('aria-pressed', bm ? 'true' : 'false');
   if (R.tab === 'toc' && $('#reader').classList.contains('drawer-on')) renderDrawer();
@@ -1346,7 +1374,7 @@ function toggleBookmark() {
     const s = visStart();
     R.rec.bookmarks.push({ id: uid(), spine: R.spine, off: s, label: R.ch.text.slice(s, s + 110).replace(/\s+/g, ' ').trim() || 'Pagina', ts: Date.now() });
   }
-  queueSave(); updateChrome();
+  queueSave(); updateChrome(true);
   toast(ex ? 'Segnalibro rimosso' : 'Segnalibro aggiunto', 1400);
 }
 
@@ -1556,6 +1584,7 @@ function bindReader() {
   $('#bToc').onclick = () => openDrawer('toc');
   $('#bSearch').onclick = () => openDrawer('search');
   $('#bMark').onclick = toggleBookmark;
+  $('#bmCorner').onclick = toggleBookmark;
   $('#bMore').onclick = moreMenu;
   $('#bAa').onclick = () => { if ($('#aaPop').hidden) openAa(); else closeAa(); };
   $('#dClose').onclick = closeDrawer; $('#scrim').onclick = () => { closeDrawer(); closeAa(); };

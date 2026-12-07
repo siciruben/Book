@@ -352,7 +352,7 @@ textarea{min-height:120px}
 .bk mark.sm{background:color-mix(in srgb,var(--accent) 38%,transparent);outline:1px solid var(--accent);border-radius:2px}
 #flow ::selection{background:color-mix(in srgb,var(--accent) 34%,transparent)}
 .scbtn{display:block;margin:14px auto;border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:10px 20px;font-weight:600}
-#ribbon{position:absolute;top:0;right:max(20px,calc(var(--px) - 4px));width:20px;height:40px;background:var(--accent);clip-path:polygon(0 0,100% 0,100% 100%,50% 76%,0 100%);pointer-events:none}
+#ribbon{position:absolute;top:0;right:max(20px,calc(var(--px) - 4px));width:20px;height:40px;background:var(--accent);clip-path:polygon(0 0,100% 0,100% 100%,50% 76%,0 100%);pointer-events:none;transform:translateY(-105%);will-change:transform;z-index:3}
 
 .bar{position:absolute;left:0;right:0;background:color-mix(in srgb,var(--bg) 93%,transparent);-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);z-index:5;transition:transform .24s ease}
 .bar.top{top:0;height:calc(54px + var(--sat));display:flex;align-items:center;gap:0;padding:var(--sat) calc(6px + var(--sar)) 0 calc(6px + var(--sal));transform:translateY(-102%)}
@@ -452,7 +452,7 @@ textarea{min-height:120px}
 .qcv{width:100%;max-width:300px;aspect-ratio:4/5;border-radius:14px;box-shadow:var(--shadow);align-self:center;display:block}
 
 /* ---------- effetto sfogliamento (stile Libri di iOS) ---------- */
-.pcard{position:absolute;inset:0;z-index:4;background:var(--bg);border-radius:0 var(--cr,18px) var(--cr,18px) 0;box-shadow:0 0 calc(46px*var(--sh,.5)) rgba(40,25,10,calc(.5*var(--sh,.5))),0 0 0 .5px rgba(0,0,0,.12);overflow:hidden;pointer-events:none;will-change:transform;touch-action:none}
+.pcard{position:absolute;inset:0;z-index:4;background:var(--bg);border-radius:0 calc(var(--cr,18px)*var(--cr-k,1)) calc(var(--cr,18px)*var(--cr-k,1)) 0;box-shadow:0 0 calc(46px*var(--sh,.5)) rgba(40,25,10,calc(.5*var(--sh,.5))),0 0 0 .5px rgba(0,0,0,.12);overflow:hidden;pointer-events:none;will-change:transform;touch-action:none}
 .pc-dim{position:absolute;inset:0;z-index:3;background:#000;pointer-events:none;opacity:0}
 .pc-rh{position:absolute;top:0;left:0;right:0;height:var(--mt);display:flex;align-items:flex-end;justify-content:center;padding:0 60px 14px;font:600 10.5px/1 var(--ui);color:var(--muted);letter-spacing:.17em;text-transform:uppercase;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .pc-pg{position:absolute;overflow:hidden}
@@ -477,3 +477,14 @@ input,textarea,select{font-size:16px;-webkit-user-select:text;user-select:text}
 #shelfChips:empty{display:none}
 
 #flow,.flow-snap{-webkit-text-size-adjust:none;text-size-adjust:none}
+
+.footer{translate:0 0}
+.pc-ft{position:absolute;bottom:calc(10px + var(--sab));left:50%;transform:translateX(-50%);color:var(--muted);font:500 12.5px var(--ui);padding:8px 14px;font-variant-numeric:tabular-nums;max-width:92%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;letter-spacing:.01em}
+
+#ribbon.on{transform:none}
+#ribbon.anim{transition:transform .52s cubic-bezier(.3,1.5,.5,1)}
+#ribbon.anim:not(.on){transition:transform .26s cubic-bezier(.5,0,.85,.4)}
+.pc-rb{position:absolute;top:0;right:max(20px,calc(var(--px) - 4px));width:20px;height:40px;background:var(--accent);clip-path:polygon(0 0,100% 0,100% 100%,50% 76%,0 100%)}
+.bmcorner{position:absolute;top:0;right:0;width:76px;height:var(--mt);z-index:5;border:0;background:transparent;padding:0;-webkit-tap-highlight-color:transparent;cursor:pointer}
+.chrome-on .bmcorner{pointer-events:none}
+@media (prefers-reduced-motion:reduce){#ribbon.anim{transition-duration:.01s!important}}
