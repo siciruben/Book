@@ -1,107 +1,213 @@
-/* GoRead · PageCurl (porting WebGL per browser)
-   Adattamento per il lettore web ispirato al modello d'interazione di
-   oleksandrbalan/pagecurl: piega guidata dal trascinamento, retro del foglio,
-   ombra configurata e completamento/cancellazione del gesto.
-   La libreria originale è per Jetpack Compose/Kotlin e non viene importata qui.
-   Il testo resta DOM (nitido e selezionabile); WebGL disegna solo la geometria
-   della piega e le ombre. Il contesto viene creato una volta e preriscaldato. */
+/* GoRead · PageCurl geometry engine
+ *
+ * The drag model and fold geometry are adapted from the MIT-licensed
+ * Grabfold project by JavocSoft (https://github.com/javocsoft/grabfold).
+ * GoRead keeps its own EPUB pagination and DOM page snapshots; this module
+ * supplies the corner-following fold without converting live text to canvas.
+ *
+ * Core idea: the crease is the perpendicular bisector between the point at
+ * which the free edge was grabbed and the point to which the hand has moved.
+ * This makes the fold originate at the real grab height and tilt with the
+ * finger, rather than rotating the whole page around a fixed axis.
+ */
 (function () {
-  const VS = 'attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
-  const FS = `precision highp float;
-uniform vec2 uRes,uN;uniform float uDpr,uQ,uMax,uR,uCone;uniform vec3 uPaper;
-const float PI=3.14159265;
-float h(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
-void main(){
-  vec2 p=vec2(gl_FragCoord.x,uRes.y*uDpr-gl_FragCoord.y)/uDpr, n=uN, t=vec2(-n.y,n.x);
-  float tp=dot(p,t), k=clamp(tp/uRes.y,0.,1.);
-  float R=uR*(1.+uCone*(k-.5));
-  float u=dot(p,n)-uQ, L=uMax-uQ, fade=smoothstep(0.,uR,L);
-  vec2 f=t*tp+n*uQ;                                    /* punto della piega con la stessa coordinata lungo la piega */
-  float on=smoothstep(-4.,14.,min(min(f.x,uRes.x-f.x),min(f.y,uRes.y-f.y)));   /* la piega attraversa davvero il foglio qui? */
-  float s=-1.,sh=1.,a=0.,d=0.;
-  if(u<0.){ float s2=PI*R-u; vec2 q=t*tp+n*(uQ+s2); d=max(max(-q.x,q.x-uRes.x),max(-q.y,q.y-uRes.y));
-    if(d<=.5){ s=s2; sh=.97-.05*clamp(-u/(2.*R),0.,1.)-.05*exp(u/(.5*R)); a=clamp(.5-d,0.,1.); }
-    else a=.22*exp(-d/(.8*R+10.))*on*fade; }
-  else if(u<=R){ float qq=asin(u/R), s2=PI*R-R*qq; vec2 q=t*tp+n*(uQ+s2); d=max(max(-q.x,q.x-uRes.x),max(-q.y,q.y-uRes.y));
-    if(d<=.5){ s=s2; float th=s2/R; sh=.88+.12*sin(th)+.10*exp(-pow((th-2.3)/.26,2.)); a=clamp(.5-d,0.,1.); }
-    else { s2=R*qq; q=t*tp+n*(uQ+s2); d=max(max(-q.x,q.x-uRes.x),max(-q.y,q.y-uRes.y));
-      if(d<=.5){ s=s2; sh=.80+.14*sin(s2/R); a=clamp(.5-d,0.,1.); } } }
-  else a=.27*exp(-(u-R)/(1.1*R+14.))*fade*on*smoothstep(0.,.35*R,u-R+2.);
-  vec4 col=vec4(0.,0.,0.,a);
-  if(s>=0.){
-    vec3 c=uPaper*sh;
-    c*=1.-.03*h(floor(p*uDpr));                        /* grana della carta */
-    c*=1.-.13*smoothstep(-3.,0.,d);                    /* bordo libero del foglio */
-    col=vec4(c*a,a);
+  'use strict';
+
+  const SHADOW_SPAN = 0.42;
+  const ROLL_SHARE = 0.75;
+  const LEAST_MOVE = 0.5;
+  const MAX_LEAN = 1.6;
+
+  const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+  function clipHalfPlane(poly, side) {
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      const sa = side(a), sb = side(b);
+      if (sa >= 0) out.push(a);
+      if ((sa >= 0) !== (sb >= 0)) {
+        const t = sa / (sa - sb);
+        out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+      }
+    }
+    return out;
   }
-  gl_FragColor=col;
-}`;
-  const shader = (gl, t, s) => { const o = gl.createShader(t); gl.shaderSource(o, s); gl.compileShader(o); return gl.getShaderParameter(o, gl.COMPILE_STATUS) ? o : null; };
 
-  let G = null;
-  function make() {
-    const cv = document.createElement('canvas'); cv.width = cv.height = 4;
-    cv.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;z-index:5;pointer-events:none';
-    const gl = cv.getContext('webgl', { premultipliedAlpha: true, alpha: true, antialias: false, powerPreference: 'high-performance' });
-    if (!gl) return null;
-    const vs = shader(gl, gl.VERTEX_SHADER, VS), fs = shader(gl, gl.FRAGMENT_SHADER, FS); if (!vs || !fs) return null;
-    const pr = gl.createProgram(); gl.attachShader(pr, vs); gl.attachShader(pr, fs); gl.linkProgram(pr);
-    if (!gl.getProgramParameter(pr, gl.LINK_STATUS)) return null;
-    gl.useProgram(pr);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    const loc = gl.getAttribLocation(pr, 'a'); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    const U = {}; ['uRes', 'uN', 'uDpr', 'uQ', 'uMax', 'uR', 'uCone', 'uPaper'].forEach(n => U[n] = gl.getUniformLocation(pr, n));
-    cv.addEventListener('webglcontextlost', e => { e.preventDefault(); G = null; });
-    gl.uniform2f(U.uRes, 4, 4); gl.uniform1f(U.uDpr, 1); gl.uniform2f(U.uN, 1, 0); gl.uniform1f(U.uR, 20); gl.uniform1f(U.uMax, 4); gl.uniform1f(U.uQ, 2); gl.uniform1f(U.uCone, 0); gl.uniform3f(U.uPaper, 1, 1, 1);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);              /* disegno a vuoto: costringe il browser a compilare lo shader ora */
-    return { cv, gl, U };
+  function reflect(p, through, normal) {
+    const square = normal.x * normal.x + normal.y * normal.y || 1;
+    const over = ((p.x - through.x) * normal.x + (p.y - through.y) * normal.y) / square;
+    return { x: p.x - 2 * over * normal.x, y: p.y - 2 * over * normal.y };
   }
-  function warm() { if (!G) { try { G = make(); } catch (e) { G = null; } } }
-  if (document.readyState === 'complete') setTimeout(warm, 400); else addEventListener('load', () => setTimeout(warm, 600));
 
-  function init(st, card, rd) {
-    warm(); if (!G) return false;
-    const { cv, gl, U } = G, W = rd.clientWidth, H = rd.clientHeight, dpr = Math.min(2, window.devicePixelRatio || 1);
-    const pw = Math.round(W * dpr), ph = Math.round(H * dpr);
-    if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
-    gl.viewport(0, 0, pw, ph);
-    const m = (getComputedStyle(card).backgroundColor.match(/[\d.]+/g) || [246, 240, 228]).map(Number);
-    const R = Math.max(28, Math.min(66, W * .085)), P = [[0, 0], [W, 0], [W, H], [0, H]], D = Math.ceil(Math.hypot(W, H));
-    gl.uniform2f(U.uRes, W, H); gl.uniform1f(U.uDpr, dpr); gl.uniform3f(U.uPaper, m[0] / 255, m[1] / 255, m[2] / 255); gl.uniform1f(U.uR, R);
-
-    /* contenitore ruotato che fa da «forbice» lungo la piega */
-    const outer = document.createElement('div'), inner = document.createElement('div');
-    outer.style.cssText = `position:absolute;left:0;top:0;width:${2 * D}px;height:${2 * D}px;overflow:hidden;transform-origin:0 0;z-index:4;pointer-events:none;will-change:transform`;
-    inner.style.cssText = `position:absolute;left:0;top:0;width:${W}px;height:${H}px;transform-origin:0 0;will-change:transform`;
-    card.style.transform = 'none'; card.style.borderRadius = '0'; card.style.boxShadow = 'none';
-    inner.append(card); outer.append(inner); rd.append(outer, cv);
-
-    let ang = .3;
-    st.cu = {
-      top: rd.getBoundingClientRect().top,
-      set(c) {
-        /* la piega si inclina verso il dito (o dall'angolo basso nel tocco semplice) */
-        const ty = this.ty == null ? H * (.92 - .5 * c) : this.ty;
-        /* La linea di piega si orienta verso il punto di presa, con inerzia
-           per evitare tremolii durante il drag su touchscreen. */
-        const want = Math.max(-.72, Math.min(.72, (ty / H - .5) * 1.75));
-        ang += (want - ang) * .34;
-        const N = [Math.cos(ang), Math.sin(ang)], qs = P.map(c2 => c2[0] * N[0] + c2[1] * N[1]);
-        const qmax = Math.max(...qs), qmin = Math.min(...qs), qEnd = (qmin + qmax) / 2 - Math.PI * R / 2 - R * 1.4;
-        /* La piega accelera all'inizio e rallenta vicino al rilascio, come
-           un foglio reale che oppone resistenza prima di distendersi. */
-        const progress = c * c * (3 - 2 * c);
-        const q = qmax - progress * (qmax - qEnd);
-        outer.style.transform = `rotate(${ang}rad) translate(${(q - 2 * D).toFixed(2)}px,${-D}px)`;
-        inner.style.transform = `translate(${(2 * D - q).toFixed(2)}px,${D}px) rotate(${-ang}rad)`;
-        gl.uniform2f(U.uN, N[0], N[1]); gl.uniform1f(U.uMax, qmax); gl.uniform1f(U.uQ, q);
-        gl.uniform1f(U.uCone, Math.max(-.7, Math.min(.7, ang * 1.8)));
-        gl.clear(gl.COLOR_BUFFER_BIT); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      },
-      end() { outer.remove(); cv.remove(); }
+  function strip(through, normal, span, length) {
+    const size = Math.hypot(normal.x, normal.y) || 1;
+    const acrossX = -normal.x / size, acrossY = -normal.y / size;
+    const alongX = -acrossY, alongY = acrossX;
+    return {
+      x: through.x - alongX * length / 2,
+      y: through.y - alongY * length / 2,
+      angle: Math.atan2(acrossY, acrossX), span, length
     };
+  }
+
+  function foldGeometry(input) {
+    const { spine, width, height } = input;
+    const progress = clamp(input.progress, 0, 1);
+    const carried = Math.max(LEAST_MOVE, width * 2 * progress);
+    const grab = { x: spine === 'left' ? width : 0, y: input.grabY };
+    const reached = spine === 'left' ? width - carried : carried;
+    const spineX = spine === 'left' ? 0 : width;
+    const gap = reached - spineX;
+    const roomAt = y => {
+      const bound = Math.hypot(width, input.grabY - y);
+      return Math.sqrt(Math.max(0, bound * bound - gap * gap));
+    };
+    const fromTop = roomAt(0), fromBottom = roomAt(height);
+    const lean = MAX_LEAN * carried;
+    const point = {
+      x: reached,
+      y: clamp(input.grabY + input.lift,
+        Math.max(-fromTop, height - fromBottom, input.grabY - lean),
+        Math.min(fromTop, height + fromBottom, input.grabY + lean))
+    };
+    const normal = { x: point.x - grab.x, y: point.y - grab.y };
+    const middle = { x: (grab.x + point.x) / 2, y: (grab.y + point.y) / 2 };
+    const page = [{ x: 0, y: 0 }, { x: width, y: 0 }, { x: width, y: height }, { x: 0, y: height }];
+    const side = p => (p.x - middle.x) * normal.x + (p.y - middle.y) * normal.y;
+    const leaf = clipHalfPlane(page, side);
+    const uncovered = clipHalfPlane(page, p => -side(p));
+    const mirror = p => ({ x: width - p.x, y: p.y });
+    const carry = p => reflect(mirror(p), middle, normal);
+    const origin = carry({ x: 0, y: 0 });
+    const along = carry({ x: 1, y: 0 });
+    const depth = Math.sin(Math.PI * progress);
+    const span = SHADOW_SPAN * width * depth;
+    const reach = 2 * Math.hypot(width, height);
+    return {
+      leaf, uncovered, flap: uncovered.map(mirror),
+      place: { x: origin.x, y: origin.y, angle: Math.atan2(along.y - origin.y, along.x - origin.x) },
+      roll: strip(mirror(middle), { x: -normal.x, y: normal.y }, span * ROLL_SHARE, reach),
+      cast: strip(middle, normal, span, reach),
+      depth
+    };
+  }
+
+  function polygon(points) {
+    if (!points || points.length < 3) return 'polygon(0 0, 0 0, 0 0)';
+    return `polygon(${points.map(p => `${p.x.toFixed(2)}px ${p.y.toFixed(2)}px`).join(', ')})`;
+  }
+
+  function makeBand(doc, className) {
+    const el = doc.createElement('div');
+    el.className = className;
+    Object.assign(el.style, { position: 'absolute', left: '0', top: '0', pointerEvents: 'none', transformOrigin: '0 0' });
+    return el;
+  }
+
+  function placeBand(el, band, gradient) {
+    el.style.width = `${Math.max(0, band.span).toFixed(2)}px`;
+    el.style.height = `${band.length.toFixed(2)}px`;
+    el.style.transform = `translate(${band.x.toFixed(2)}px, ${band.y.toFixed(2)}px) rotate(${band.angle.toFixed(4)}rad)`;
+    el.style.backgroundImage = gradient;
+  }
+
+  function init(st, card, rd, options) {
+    const body = card.querySelector('.pc-pg');
+    const flow = body && body.querySelector('.flow-snap');
+    if (!body || !flow) return false;
+
+    const paper = getComputedStyle(card).backgroundColor || 'transparent';
+    card.style.background = 'transparent';
+    card.style.boxShadow = 'none';
+    card.style.borderRadius = '0';
+    body.style.backgroundColor = paper;
+    const rect = body.getBoundingClientRect();
+    const width = Math.max(1, rect.width), height = Math.max(1, rect.height);
+    const pageLeft = rect.left - rd.getBoundingClientRect().left;
+    const pageTop = rect.top - rd.getBoundingClientRect().top;
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const clientY = options && Number.isFinite(options.clientY) ? options.clientY : rect.top + height / 2;
+    const grabY = clamp(clientY - rect.top, 0, height);
+    const backPage = st.fwd ? st.to : st.from;
+    const stride = options && Number.isFinite(options.stride) ? options.stride : width;
+
+    // The existing page remains the resting face. A second DOM snapshot is
+    // the reverse face and shows the page that will be revealed underneath.
+    const flapRoot = document.createElement('div');
+    Object.assign(flapRoot.style, {
+      position: 'absolute', left: `${pageLeft}px`, top: `${pageTop}px`,
+      width: `${width}px`, height: `${height}px`, zIndex: '6',
+      pointerEvents: 'none', overflow: 'visible', transformOrigin: '0 0',
+      willChange: 'transform'
+    });
+    const reverse = body.cloneNode(true);
+    Object.assign(reverse.style, {
+      left: '0px', top: '0px', width: `${width}px`, height: `${height}px`,
+      clipPath: 'none', overflow: 'hidden', position: 'absolute', margin: '0',
+      transform: 'none', opacity: '1', backgroundColor: paper
+    });
+    const reverseFlow = reverse.querySelector('.flow-snap');
+    if (reverseFlow) {
+      reverseFlow.style.transition = 'none';
+      reverseFlow.style.transform = `translate3d(${-backPage * stride}px,0,0)`;
+    }
+    flapRoot.append(reverse);
+
+    const castRoot = document.createElement('div');
+    Object.assign(castRoot.style, {
+      position: 'absolute', left: `${pageLeft}px`, top: `${pageTop}px`,
+      width: `${width}px`, height: `${height}px`, zIndex: '5',
+      pointerEvents: 'none', overflow: 'hidden'
+    });
+    const castBand = makeBand(document, 'pc-curl-cast');
+    castRoot.append(castBand);
+
+    const rollBand = makeBand(document, 'pc-curl-roll');
+    reverse.append(rollBand);
+    rd.append(castRoot, flapRoot);
+
+    // The source face is clipped to the un-folded half. The reverse face is
+    // transformed and clipped independently, just as a physical sheet is.
+    body.style.willChange = 'clip-path';
+    body.style.overflow = 'hidden';
+
+    const api = {
+      startClientY: clientY,
+      grabY,
+      lift: 0,
+      set(c) {
+        const progressAlongTrack = st.fwd ? c : 1 - c;
+        const scale = this.programmatic ? 1 : rd.clientWidth / width;
+        const progress = clamp(progressAlongTrack * scale, 0, 1);
+        const fold = foldGeometry({
+          spine: st.fwd ? 'left' : 'right', width, height,
+          progress, grabY: this.grabY, lift: this.lift
+        });
+        const dark = 0.48 * fold.depth;
+        body.style.clipPath = polygon(fold.leaf);
+        castRoot.style.clipPath = polygon(fold.uncovered);
+        placeBand(castBand, fold.cast,
+          `linear-gradient(to right, rgba(0,0,0,${dark.toFixed(3)}), rgba(0,0,0,0))`);
+        flapRoot.style.transform = `translate(${fold.place.x.toFixed(2)}px, ${fold.place.y.toFixed(2)}px) rotate(${fold.place.angle.toFixed(4)}rad)`;
+        reverse.style.clipPath = polygon(fold.flap);
+        reverse.style.backgroundColor = `color-mix(in oklab, ${paper} ${Math.max(0, 100 - 28 * fold.depth).toFixed(1)}%, #fff)`;
+        placeBand(rollBand, fold.roll,
+          `linear-gradient(to right, rgba(0,0,0,${dark.toFixed(3)}) 0%, rgba(0,0,0,${(dark * .62).toFixed(3)}) 7%, rgba(255,255,255,${(.2 * fold.depth).toFixed(3)}) 18%, rgba(0,0,0,${(dark * .4).toFixed(3)}) 40%, rgba(0,0,0,0) 100%)`);
+      },
+      end() {
+        body.style.clipPath = '';
+        body.style.willChange = '';
+        body.style.overflow = '';
+        castRoot.remove();
+        flapRoot.remove();
+      }
+    };
+    st.cu = api;
+    api.set(st.fwd ? 0 : 1);
     return true;
   }
+
+  function warm() { /* DOM fold: no GPU context to initialise. */ }
   window.GoCurl = { init, warm };
 })();

@@ -1,18 +1,21 @@
-# PageCurl web adaptation
+# PageCurl di GoRead
 
-GoRead keeps its browser/PWA architecture and replaces the previous turn profile with
-a WebGL page-curl adaptation inspired by the interaction model of
-[oleksandrbalan/pagecurl](https://github.com/oleksandrbalan/pagecurl).
+GoRead mantiene la propria architettura HTML/CSS/JavaScript e la paginazione EPUB. Il motore `js/curl.js` ora usa una piega DOM guidata dal punto di presa, ispirata alla geometria e al modello d'interazione di [Grabfold](https://github.com/javocsoft/grabfold).
 
-The upstream project is an Android library for Jetpack Compose (Kotlin), so it
-cannot be imported directly into this HTML/CSS/JavaScript application. This
-implementation is a browser-side adaptation, not a bundled copy of the Kotlin
-library. It preserves GoRead's `GoCurl.init(st, card, reader)` integration,
-DOM-rendered page text, swipe handling, and the existing non-WebGL fallback.
+## Cosa cambia
 
-The adaptation follows the upstream project's user-facing ideas: a drag-driven
-page edge, a curled page with a visible reverse side, and configurable-feeling
-fold/shadow behavior. The geometry and rendering code in `js/curl.js` are
-implemented for GoRead/WebGL.
+- La presa registra l'altezza reale del dito sul bordo libero della pagina.
+- La linea di piega è calcolata come bisettrice perpendicolare tra il punto iniziale e quello raggiunto dalla mano.
+- Il movimento verticale del dito inclina la piega, così trascinare l'angolo superiore o inferiore produce una piega diversa.
+- Il foglio resta vincolato al dorso; la parte ripiegata mostra una copia DOM della pagina rivelata.
+- Ombra proiettata e fascia di luce/ombra sulla piega seguono la geometria.
+- Il testo resta HTML nitido, selezionabile nella pagina ferma e non viene rasterizzato in canvas.
+- Il motore si integra con le gesture e l'animazione di rilascio già presenti in GoRead.
 
-Upstream reference: https://github.com/oleksandrbalan/pagecurl
+## Scelta del renderer
+
+Grabfold documenta un renderer DOM per pagine HTML e un renderer WebGL cilindrico per pagine rappresentate da immagini. GoRead usa il primo: per un lettore EPUB con testo HTML vivo è la scelta che preserva meglio nitidezza, accessibilità e contenuto DOM. La piega è formata da due facce piane con clipping geometrico e shading, non da una mesh cilindrica 3D.
+
+## Attribuzione e licenza
+
+La geometria e il modello d'interazione sono un adattamento del progetto [Grabfold](https://github.com/javocsoft/grabfold), MIT © 2026 JavocSoft. Il bundle Grabfold non viene importato: GoRead mantiene la propria paginazione, le proprie gesture e il proprio renderer. L'avviso MIT è incluso in `GRABFOLD-LICENSE.txt`.

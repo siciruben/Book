@@ -990,7 +990,7 @@ function footClone() {
 }
 const mk = (cls) => { const d = document.createElement('div'); d.className = cls; return d; };
 /* Stile "Libri" di iOS: la pagina è un foglio con gli angoli arrotondati che scivola via sopra quella successiva (o ritorna da sinistra) */
-function cardBegin(from, to) {
+function cardBegin(from, to, gesture) {
   const fwd = to > from, rd = $('#reader'), pg = $('#page'), flow = $('#flow');
   const card = mk('pcard'), dim = mk('pc-dim'), rh = mk('pc-rh'), body = mk('pc-pg');
   rh.textContent = $('#runHead').textContent;
@@ -1009,7 +1009,7 @@ function cardBegin(from, to) {
   rd.append(dim, card);
   if (fwd) flowTo(to);               /* sotto compare già la pagina nuova */
   const st = { fwd, from, to, w, card, dim, x: fwd ? 0 : -w, done: false };
-  if (S.turn === 'curl' && window.GoCurl && GoCurl.init(st, card, rd)) dim.style.display = 'none';   /* curl 3D (WebGL); senza WebGL resta lo stile Libro */
+  if (S.turn === 'curl' && window.GoCurl && GoCurl.init(st, card, rd, { clientY: gesture && gesture.clientY, stride: R.VW + R.G })) dim.style.display = 'none';   /* piega geometrica che segue il punto di presa */
   cardSet(st, st.x);
   return st;
 }
@@ -1049,7 +1049,7 @@ function cardAnimate(st, toX, dur, commit, then) {
 }
 function turnFx(from, to) {
   const st = cardBegin(from, to);
-  if (st.cu) st.io = true;
+  if (st.cu) { st.io = true; st.cu.programmatic = true; }
   cardAnimate(st, st.fwd ? -st.w : 0, st.cu ? 850 : 420, true);
 }
 /* Dissolvenza incrociata: la pagina nuova è già sotto, la copia della vecchia svanisce sopra (nessun lampo di vuoto) */
@@ -1562,7 +1562,7 @@ function buildAa() {
     <button data-cyc="margin"><span class="k">Margini</span><span class="v">${MARGIN_NAMES[S.margin] || 'Medi'}</span></button>
     <button data-cyc="justify"><span class="k">Giustif.</span><span class="v">${S.justify ? 'Sì' : 'No'}</span></button>
   </div>
-  <div class="aa-sec"><div class="sect">Effetto pagina</div>${seg('turn', [['sfoglia', 'Libro'], ['curl', 'Curl 3D'], ['scorri', 'Scorri'], ['dissolvi', 'Dissolvi'], ['nessuno', 'Nessuno']])}</div>
+  <div class="aa-sec"><div class="sect">Effetto pagina</div>${seg('turn', [['sfoglia', 'Libro'], ['curl', 'Curl realistico'], ['scorri', 'Scorri'], ['dissolvi', 'Dissolvi'], ['nessuno', 'Nessuno']])}</div>
   <details class="more"${keepOpen ? ' open' : ''}><summary>Altre impostazioni</summary>
     <div class="aa-sec"><div class="sect">Disposizione</div>${seg('mode', [['paged', 'Pagine'], ['scroll', 'Scorrimento']])}</div>
     <div class="aa-sec"><div class="sect">Doppia pagina (schermi larghi)</div>${seg('spread', [['auto', 'Automatica'], ['single', 'Singola']])}</div>
@@ -1789,16 +1789,16 @@ function bindReader() {
       const fwd = dx < 0, to = R.page + (fwd ? 1 : -1);
       if (to < 0 || to > R.pages - 1) return;           /* cambio di capitolo: gestito dal gesto semplice */
       hideBack(); clearTemp(); hideBars(); if (R.chrome) setChrome(false);
-      drag = cardBegin(R.page, to); drag.x0 = dx; swiped = true;
+      drag = cardBegin(R.page, to, { clientY: ty }); drag.x0 = dx; swiped = true;
     }
-    if (drag.cu) drag.cu.ty = t.clientY - drag.cu.top;
+    if (drag.cu) drag.cu.lift = t.clientY - drag.cu.startClientY;
     const w = drag.w, off = dx - Math.sign(dx) * 10;
     cardSet(drag, drag.fwd ? clamp(Math.min(0, off), -w, 0) : clamp(Math.max(0, off) - w, -w, 0));
     if (e.cancelable) e.preventDefault();
   }, { passive: false });
   const endDrag = (cancel) => {
     if (!drag) return; const d = drag; drag = null;
-    const cover = d.fwd ? 1 + d.x / d.w : (d.x + d.w) / d.w, progress = 1 - cover;
+    const progress = d.fwd ? -d.x / d.w : (d.x + d.w) / d.w;
     const flick = d.fwd ? vx < -0.35 : vx > 0.35, back = d.fwd ? vx > 0.35 : vx < -0.35;
     const commit = !cancel && !back && (progress > 0.28 || flick) ;
     const target = commit ? (d.fwd ? -d.w : 0) : (d.fwd ? 0 : -d.w);

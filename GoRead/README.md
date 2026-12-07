@@ -7,7 +7,7 @@ Interfaccia «Editoriale»: carta calda, titoli serif in corsivo (Crimson Pro), 
 ## Funzioni
 
 - Libreria con copertine, raccolte, ordinamento, vista a griglia o elenco
-- Effetti di sfogliamento (da «Aa»): stile Libri di iOS, con la pagina che scivola via con gli angoli arrotondati e segue il dito; oppure **Curl 3D** (il foglio si arrotola su un cilindro con retro in trasparenza, luce e ombre, in stile Google Play Libri; WebGL), scorrimento, dissolvenza, nessuno
+- Effetti di sfogliamento (da «Aa»): stile Libri di iOS, con la pagina che scivola via con gli angoli arrotondati e segue il dito; oppure **Curl geometrico** (la piega segue il punto in cui afferri la pagina e l’altezza del dito, con retro, luce e ombre), scorrimento, dissolvenza, nessuno
 - Ottimizzato per iPhone e mobile: aree sicure (notch e barra Home), installabile dalla schermata Home, niente zoom sui campi
 - Lettore a pagine o a scorrimento, con font, dimensioni, interlinea e temi (Carta, Seppia, Salvia, Ardesia, Notte)
 - Indice, ricerca nel libro, segnalibri, evidenziazioni e note
@@ -60,4 +60,4 @@ MIT, vedi [LICENSE](LICENSE). JSZip è distribuito con la propria licenza.
 
 ## Page curl
 
-See [PAGECURL_PORT.md](PAGECURL_PORT.md) for notes on the browser-side PageCurl adaptation and upstream attribution.
+The `curl` reader transition uses a DOM fold adapted from Grabfold's pointer-driven geometry. The crease follows the initial grab height and the vertical movement of the finger; the back face previews the page being revealed. Text remains DOM-rendered. See [PAGECURL_PORT.md](PAGECURL_PORT.md) and [GRABFOLD-LICENSE.txt](GRABFOLD-LICENSE.txt) for implementation notes and attribution.
