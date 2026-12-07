@@ -1,8 +1,8 @@
 /* font locali */
-@font-face{font-family:'Mark';font-style:normal;font-weight:400;font-display:swap;src:url(../fonts/Mark-Regular.ttf) format('truetype')}
-@font-face{font-family:'Mark';font-style:italic;font-weight:400;font-display:swap;src:url(../fonts/Mark-Italic.ttf) format('truetype')}
-@font-face{font-family:'Garamond';font-style:normal;font-weight:400;font-display:swap;src:url(../fonts/Garamond-Regular.ttf) format('truetype')}
-@font-face{font-family:'Garamond';font-style:italic;font-weight:400;font-display:swap;src:url(../fonts/Garamond-Italic.ttf) format('truetype')}
+@font-face{font-family:'Mark';font-style:normal;font-weight:400;font-display:block;src:url(../fonts/Mark-Regular.ttf) format('truetype')}
+@font-face{font-family:'Mark';font-style:italic;font-weight:400;font-display:block;src:url(../fonts/Mark-Italic.ttf) format('truetype')}
+@font-face{font-family:'Garamond';font-style:normal;font-weight:400;font-display:block;src:url(../fonts/Garamond-Regular.ttf) format('truetype')}
+@font-face{font-family:'Garamond';font-style:italic;font-weight:400;font-display:block;src:url(../fonts/Garamond-Italic.ttf) format('truetype')}
 
 /* GoRead · Direzione A «Editoriale»: carta calda, titoli serif in corsivo, copertine come oggetti sullo scaffale. */
 :root{

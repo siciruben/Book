@@ -811,6 +811,13 @@ function syncStatusBar(rt) {
   });
   document.documentElement.style.backgroundColor = document.body.style.backgroundColor = bg;
 }
+/* Carica il carattere scelto prima di mostrare il testo, così non si vede quello di ripiego. */
+function loadReadingFont() {
+  const fam = curFont().css.split(',')[0];
+  if (!document.fonts || !fam.startsWith("'")) return Promise.resolve();
+  const all = ['400', 'italic 400', '600'].map(v => document.fonts.load(`${v} 20px ${fam}`).catch(() => {}));
+  return Promise.race([Promise.all(all), sleep(3000)]);
+}
 function applyPrefs() {
   const rd = $('#reader'), rt = resolveTheme();
   rd.dataset.rt = rt;
@@ -841,7 +848,7 @@ async function openReader(id, at) {
   applyPrefs(); buildTicks();
   $('#rTitle').textContent = rec.title;
   setChrome(true);
-  await Promise.race([document.fonts.ready, sleep(1400)]);
+  await loadReadingFont();
   const from = at && at.spine != null ? at : rec.pos;
   await renderChapter(clamp(from.spine, 0, R.book.spine.length - 1), { off: from.off, cause: 'open' });
   $('#loader').hidden = true;
