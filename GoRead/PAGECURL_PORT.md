@@ -55,3 +55,14 @@ Il foglio non salta più sotto il dito all'inizio del gesto: parte sempre dal bo
 
 - **Retro in controluce:** la parte girata è ora il riflesso speculare della pagina sotto (una sola riflessione attorno alla piega, non più una rotazione), con testo sbiadito su carta un po' più chiara, come il retro di un foglio vero. Nel tema scuro la carta si schiarisce molto meno.
 - **Libro, stesse regole del Curl:** il foglio che si muove è sempre la pagina di partenza e sotto c'è già quella di destinazione. In avanti il foglio esce a sinistra, all'indietro esce a destra (prima, all'indietro, rientrava da sinistra mostrando la pagina sbagliata). Gli angoli arrotondati passano sul lato che si muove.
+
+### Correzioni di stabilità del gesto (v12)
+
+- **Un solo foglio alla volta:** `cardBegin` chiude un'eventuale animazione ancora in corso; `next()`/`prev()` ignorano tasti, rotella e tocchi mentre il dito sta trascinando (`R.drag`) e, in tutti gli altri casi, chiudono prima la piega in corso così `R.page` è già aggiornato.
+- **Barra del menu:** viene chiusa *prima* di creare il foglio (così la copia del piè di pagina nasce corretta) e, durante la piega, la classe `#reader.turning` manda le barre sotto il foglio senza transizioni. La barra non può ricomparire mentre il foglio si muove, né per il tocco che ferma la piega.
+- **Multi-touch:** si segue un solo dito (`identifier`); un secondo dito annulla il gesto invece di far saltare il foglio. Anche `visibilitychange` e `orientationchange` chiudono il gesto.
+- **Velocità al rilascio:** se il dito è fermo da oltre 90 ms il vecchio valore non conta più, e la stima iniziale non è più sottodimensionata nei flick rapidi.
+- **Cambio capitolo:** se il caricamento fallisce il foglio non resta bloccato (`ready` non rifiuta mai).
+- **Relayout:** ridimensionamenti e caricamento font attendono la fine della piega.
+- **Cerniera:** `lift` viene riportato nell'intervallo consentito a ogni frame, per evitare la zona morta quando il dito torna indietro.
+- Cache: `sw.js` → `goread-v23`, query `?v=12`.

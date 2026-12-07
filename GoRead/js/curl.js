@@ -101,7 +101,7 @@
     const span = SHADOW_SPAN * width * depth;
     const reach = 2 * Math.hypot(width, height);
     return {
-      leaf, uncovered, flap: uncovered, flapSheet, matrix,
+      leaf, uncovered, flap: uncovered, flapSheet, matrix, lift,
       roll: strip(middle, normal, span * ROLL_SHARE, reach),
       cast: strip(middle, normal, span, reach),
       depth
@@ -220,6 +220,10 @@
           spine: st.fwd ? 'left' : 'right', width, height,
           progress, grabY: this.grabY, lift: this.lift
         });
+        // Keep the stored lift inside the range the hinge allows: otherwise an
+        // out-of-range finger position piles up invisibly and, when the finger
+        // comes back, the page seems stuck until the raw value re-enters the range.
+        this.lift = fold.lift;
         const dark = 0.36 * fold.depth;
         body.style.clipPath = polygon(fold.leaf);
         castRoot.style.clipPath = polygon(fold.uncovered);
@@ -245,5 +249,5 @@
   }
 
   function warm() { /* DOM fold: no GPU context to initialise. */ }
-  window.GoCurl = { init, warm };
+  window.GoCurl = { init, warm, _fold: foldGeometry };
 })();

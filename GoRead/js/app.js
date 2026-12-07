@@ -788,7 +788,7 @@ function bindBookPage() {
 const R = {
   rec: null, book: null, spine: 0, ch: null, page: 0, pages: 1, cols: 1, VW: 0, VH: 0, W: 0, G: 48, ncols: 1, starts: [0],
   off: 0, Gpos: 0, token: 0, busy: false, chrome: true, lastG: null, lastT: 0, skip: true, cpp: 1800, tab: 'toc', pc: null, pcTok: 0,
-  searchQ: '', stok: 0, sel: null, back: null, lastAct: 0, tc: 0, wheelT: 0, rw: 0, rh: 0, dragging: false, hlId: null
+  searchQ: '', stok: 0, sel: null, back: null, lastAct: 0, tc: 0, wheelT: 0, rw: 0, rh: 0, dragging: false, drag: null, hlId: null
 };
 const curFont = () => FONTS.find(f => f.id === S.font) || FONTS[0];
 const resolveTheme = () => S.rtheme !== 'auto' ? S.rtheme : (matchMedia('(prefers-color-scheme: dark)').matches ? 'notte' : 'carta');
@@ -992,6 +992,7 @@ const mk = (cls) => { const d = document.createElement('div'); d.className = cls
 /* Stile "Libri" di iOS: la pagina è un foglio con gli angoli arrotondati che scivola via sopra quella successiva (o ritorna da sinistra) */
 function cardBegin(from, to, gesture, opts) {
   const chap = !!(opts && opts.chapter);   /* cambio di capitolo: la pagina di destinazione non esiste ancora, la carica chapBegin */
+  stopFx();                                /* mai due fogli sovrapposti: un'animazione ancora in corso viene chiusa prima */
   const fwd = to > from, rd = $('#reader'), pg = $('#page'), flow = $('#flow');
   const card = mk('pcard'), dim = mk('pc-dim'), rh = mk('pc-rh'), body = mk('pc-pg');
   rh.textContent = $('#runHead').textContent;
@@ -1010,6 +1011,7 @@ function cardBegin(from, to, gesture, opts) {
   Object.assign(c.style, { position: 'absolute', left: (pr.left - rr.left) + 'px', top: (pr.top - rr.top) + 'px', transition: 'none', opacity: 1, transform: `translate3d(${-from * (R.VW + R.G)}px,0,0)`, fontSize: cs.fontSize, lineHeight: cs.lineHeight, fontFamily: cs.fontFamily });
   body.appendChild(rh); body.appendChild(c); if (ft) body.appendChild(ft); if (rb) body.appendChild(rb); card.append(body);
   const w = rd.clientWidth;
+  rd.classList.add('turning');       /* barre e piè di pagina scorrono via SOTTO il foglio, senza animazioni che lo coprano */
   rd.append(dim, card);
   if (!chap) flowTo(to);             /* sotto compare già la pagina di destinazione, in avanti e all'indietro */
   const st = { fwd, from, to, w, card, dim, x: fwd ? 0 : -w, done: false };
@@ -1018,6 +1020,7 @@ function cardBegin(from, to, gesture, opts) {
   return st;
 }
 function cardSet(st, x) {
+  if (st.done) return;               /* un frame in ritardo non deve toccare un foglio già rimosso */
   st.x = x;
   if (st.cu) { st.cu.set(Math.min(1, Math.max(0, -x / st.w))); return; }
   /* Stesse regole del Curl: il foglio che si muove è la pagina di partenza, sotto c'è già quella di destinazione.
@@ -1037,6 +1040,7 @@ function cardSet(st, x) {
 function cardEnd(st, commit) {
   if (st.done) return; st.done = true;
   st.card.remove(); st.dim.remove(); if (st.cu) st.cu.end();
+  $('#reader').classList.remove('turning');
   $('#page').style.transform = ''; $('#runHead').style.transform = ''; $('#footer').style.translate = ''; $('#footer').style.zIndex = ''; $('#ribbon').style.translate = '';
   if (!commit && !st.chap) flowTo(st.from);       /* annullato: si torna alla pagina di partenza (in commit resta già la destinazione) */
   syncRibbon(false);
@@ -1073,7 +1077,7 @@ function turnFx(from, to) {
 function chapBegin(dir, gesture) {
   const spine0 = R.spine, off0 = pageStart(R.page);
   const st = cardBegin(R.page, R.page + dir, gesture, { chapter: true });
-  st.chap = { spine0, off0, ready: go(spine0 + dir, { page: dir > 0 ? 'first' : 'last', cause: 'turn' }) };
+  st.chap = { spine0, off0, ready: go(spine0 + dir, { page: dir > 0 ? 'first' : 'last', cause: 'turn' }).catch(e => { console.error(e); }) };
   return st;
 }
 async function chapterTurn(dir) {
@@ -1232,7 +1236,7 @@ async function pcRun() {
     for (const i of order) {
       if (tok !== R.pcTok) return;
       if (pc.n[i] != null) continue;
-      while (R.fx || R.busy || R.dragging) { await sleep(150); if (tok !== R.pcTok) return; }
+      while (R.fx || R.busy || R.dragging || R.drag) { await sleep(150); if (tok !== R.pcTok) return; }
       let c = null;
       try { c = await pcMeasure(i, host); } catch (e) { console.error(e); }
       if (tok !== R.pcTok) return;
@@ -1329,17 +1333,23 @@ const hideBack = () => { $('#backPill').hidden = true; };
 /* ---- navigazione ---- */
 function clearTemp() { $$('mark[data-sm]', $('#flow')).forEach(unwrapMark); }
 async function next() {
-  if (R.busy || !R.ch) return;
+  if (!R.ch || R.drag) return;       /* durante un trascinamento tasti, rotella e tocchi non devono aprire un secondo foglio */
+  stopFx();                           /* chiude l'animazione in corso: così R.page è già aggiornato */
+  if (R.busy) return;
   hideBack(); clearTemp(); hideBars();
-  if (S.mode === 'paged') { if (R.page < R.pages - 1) { setPage(R.page + 1); if (R.chrome) setChrome(false); return; } }
+  if (R.chrome && S.mode === 'paged') setChrome(false);   /* prima la barra, poi il foglio: la copia del piè di pagina nasce corretta */
+  if (S.mode === 'paged') { if (R.page < R.pages - 1) { setPage(R.page + 1); return; } }
   else { const pg = $('#page'); if (pg.scrollTop + pg.clientHeight < pg.scrollHeight - 6) { pg.scrollBy({ top: pg.clientHeight * 0.88, behavior: 'smooth' }); return; } }
   if (R.spine < R.book.spine.length - 1) { if (cardFx()) await chapterTurn(1); else await go(R.spine + 1, { page: 'first', cause: 'turn' }); }
   else finishBook();
 }
 async function prev() {
-  if (R.busy || !R.ch) return;
+  if (!R.ch || R.drag) return;
+  stopFx();
+  if (R.busy) return;
   hideBack(); clearTemp(); hideBars();
-  if (S.mode === 'paged') { if (R.page > 0) { setPage(R.page - 1); if (R.chrome) setChrome(false); return; } }
+  if (R.chrome && S.mode === 'paged') setChrome(false);
+  if (S.mode === 'paged') { if (R.page > 0) { setPage(R.page - 1); return; } }
   else { const pg = $('#page'); if (pg.scrollTop > 4) { pg.scrollBy({ top: -pg.clientHeight * 0.88, behavior: 'smooth' }); return; } }
   if (R.spine > 0) { if (cardFx()) await chapterTurn(-1); else await go(R.spine - 1, { page: 'last', cause: 'turn' }); }
 }
@@ -1616,6 +1626,7 @@ function relayoutSoon(restyle) {
   clearTimeout(rlT);
   rlT = setTimeout(async () => {
     if (!R.ch) return;
+    if (R.fx || R.drag) { relayoutSoon(restyle); return; }   /* mai durante una piega: il foglio ha le misure di prima */
     const off = R.off; R.skip = true;
     if (restyle) { let st = $('#bookcss'); if (st) st.textContent = S.publisher ? R.ch.css : ''; }
     await layout({ off, cause: 'layout' });
@@ -1700,11 +1711,15 @@ const TTS = {
 
 /* ---- comandi e gesti ---- */
 function setChrome(on) {
+  if (on && (R.fx || R.drag)) return;   /* la barra non compare sopra un foglio che si sta girando */
   R.chrome = on; $('#reader').classList.toggle('chrome-on', on);
   if (!on) closeAa();
 }
+let swallowClick = 0;
 function bindReader() {
   const rd = $('#reader'), pg = $('#page');
+  /* il tocco al centro mostra/nasconde la barra, ma non se serviva a fermare una piega in corso */
+  const toggleChrome = () => { if (R.drag || R.fx || Date.now() < swallowClick) return; setChrome(!R.chrome); };
   Object.entries({ bBack: I.back, bToc: I.list, bSearch: I.search, bMark: I.mark, bMore: I.more, dClose: I.x, ttsStop: I.stop, ttsPlay: I.pause }).forEach(([k, v]) => { $('#' + k).innerHTML = v; });
   buildBars();
   $('#bBack').onclick = closeReader;
@@ -1787,6 +1802,7 @@ function bindReader() {
   /* pagina */
   pg.addEventListener('click', e => {
     R.lastAct = Date.now();
+    if (R.drag) return;
     if (getSelection().toString().trim()) return;
     const mk = e.target.closest('mark.hl');
     if (mk) { openHlBar(mk.dataset.hid); return; }
@@ -1796,17 +1812,18 @@ function bindReader() {
     if (e.target.closest('a[href]')) return;
     if (S.mode === 'paged' && S.tapNav) {
       const r = pg.getBoundingClientRect(), x = (e.clientX - r.left) / r.width;
-      if (x < 0.27) prev(); else if (x > 0.73) next(); else setChrome(!R.chrome);
-    } else setChrome(!R.chrome);
+      if (x < 0.27) prev(); else if (x > 0.73) next(); else toggleChrome();
+    } else toggleChrome();
   });
   rd.addEventListener('click', e => {
     if (e.target === rd) {
       const x = e.clientX / rd.clientWidth;
-      if (S.mode === 'paged' && S.tapNav && x < 0.2) prev(); else if (S.mode === 'paged' && S.tapNav && x > 0.8) next(); else setChrome(!R.chrome);
+      if (S.mode === 'paged' && S.tapNav && x < 0.2) prev(); else if (S.mode === 'paged' && S.tapNav && x > 0.8) next(); else toggleChrome();
     }
   });
-  let tx = 0, ty = 0, tt = 0, drag = null, lastX = 0, lastT = 0, vx = 0, swiped = false, dragFrame = 0, pendingDrag = null;
+  let tx = 0, ty = 0, tt = 0, drag = null, lastX = 0, lastT = 0, vx = 0, swiped = false, dragFrame = 0, pendingDrag = null, tid = null;
   const canDrag = () => S.mode === 'paged' && (S.turn === 'sfoglia' || S.turn === 'curl') && !reduceMotion() && !R.busy && R.ch;
+  const touchOf = list => { for (const t of list) if (t.identifier === tid) return t; return null; };   /* si segue un solo dito, sempre lo stesso */
   // Render at most once per display frame: touch hardware can emit more
   // move events than the browser can paint, which otherwise wastes main-thread work.
   // Il foglio non salta sotto il dito: parte sempre dal bordo e raggiunge la
@@ -1840,13 +1857,22 @@ function bindReader() {
     if (!followRaf) { followT = 0; followRaf = requestAnimationFrame(followStep); }
   };
   pg.addEventListener('touchstart', e => {
-    const t = e.changedTouches[0]; tx = lastX = t.clientX; ty = t.clientY; tt = lastT = Date.now(); vx = 0; swiped = false;
+    if (e.touches.length > 1) {
+      /* un secondo dito: il gesto di sfoglio si annulla (il foglio torna a posto) e il tocco non vale più come tap o swipe */
+      if (drag) endDrag(true);
+      tid = null; swiped = true;
+      return;
+    }
+    const t = e.changedTouches[0]; tid = t.identifier; tx = lastX = t.clientX; ty = t.clientY; tt = lastT = Date.now(); vx = 0; swiped = false;
+    /* un tocco che ferma una piega in corso serve solo a fermarla: niente tap-zona né barra che compare al rilascio */
+    if (R.fx) swallowClick = Date.now() + 600;
     stopFx();
   }, { passive: true });
   pg.addEventListener('touchmove', e => {
     if (e.touches.length > 1 || getSelection().toString().trim()) return;
-    const t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty, now = Date.now();
-    if (now > lastT) vx = 0.7 * vx + 0.3 * ((t.clientX - lastX) / (now - lastT));
+    const t = touchOf(e.changedTouches); if (!t) return;
+    const dx = t.clientX - tx, dy = t.clientY - ty, now = Date.now();
+    if (now > lastT) { const inst = (t.clientX - lastX) / (now - lastT); vx = vx === 0 ? inst : 0.45 * vx + 0.55 * inst; }
     lastX = t.clientX; lastT = now;
     if (!drag) {
       if (!canDrag() || Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
@@ -1854,36 +1880,45 @@ function bindReader() {
       const edge = to < 0 || to > R.pages - 1, ns = R.spine + (fwd ? 1 : -1);   /* oltre il bordo: cambio di capitolo, con lo stesso effetto */
       if (edge && (ns < 0 || ns > R.book.spine.length - 1)) return;
       hideBack(); clearTemp(); hideBars(); if (R.chrome) setChrome(false);
-      drag = edge ? chapBegin(fwd ? 1 : -1, { clientY: ty }) : cardBegin(R.page, to, { clientY: ty }); drag.x0 = dx; drag.tx = drag.x; drag.tl = 0; followT = 0; swiped = true;
+      drag = edge ? chapBegin(fwd ? 1 : -1, { clientY: ty }) : cardBegin(R.page, to, { clientY: ty });
+      R.drag = drag; drag.x0 = dx; drag.tx = drag.x; drag.tl = 0; followT = 0; swiped = true;
     }
     pendingDrag = { dx, clientY: t.clientY };
     if (!dragFrame) dragFrame = requestAnimationFrame(paintDrag);
     if (e.cancelable) e.preventDefault();
   }, { passive: false });
-  const endDrag = (cancel) => {
+  function endDrag(cancel) {
     if (!drag) return;
     if (dragFrame) { cancelAnimationFrame(dragFrame); dragFrame = 0; paintDrag(); }
-    const d = drag; drag = null; pendingDrag = null;
+    const d = drag; drag = null; R.drag = null; pendingDrag = null;
     if (followRaf) { cancelAnimationFrame(followRaf); followRaf = 0; }
     const tx = d.tx != null ? d.tx : d.x;      /* la decisione usa dove è il dito, l'animazione parte da ciò che si vede */
     const progress = d.fwd ? -tx / d.w : (tx + d.w) / d.w;
-    const flick = d.fwd ? vx < -0.35 : vx > 0.35, back = d.fwd ? vx > 0.35 : vx < -0.35;
-    const commit = !cancel && !back && (progress > 0.28 || flick) ;
+    /* la velocità conta solo se il dito era ancora in movimento al rilascio: se si è fermato, un vecchio valore non deve far scattare la pagina */
+    const v = Date.now() - lastT > 90 ? 0 : vx;
+    const flick = d.fwd ? v < -0.35 : v > 0.35, back = d.fwd ? v > 0.35 : v < -0.35;
+    const commit = !cancel && !back && (progress > 0.28 || flick);
     const target = commit ? (d.fwd ? -d.w : 0) : (d.fwd ? 0 : -d.w);
     const dur = clamp(Math.abs(target - d.x) / d.w * 380 + 120, 140, 380);
     const run = () => cardAnimate(d, target, dur, commit, () => { if (commit && !d.chap) setPage(d.to, { instant: true }); });
     if (d.chap) d.chap.ready.then(run); else run();   /* capitolo: si anima solo a caricamento finito */
-  };
+  }
   pg.addEventListener('touchend', e => {
+    const t = touchOf(e.changedTouches); if (!t) return;
+    tid = null;
     if (drag) { endDrag(false); return; }
     if (swiped || S.mode !== 'paged' || getSelection().toString().trim()) return;
-    const t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty;
+    const dx = t.clientX - tx, dy = t.clientY - ty;
     if (Math.abs(dx) > 55 && Math.abs(dy) < 60 && Date.now() - tt < 700) { dx < 0 ? next() : prev(); }
   }, { passive: true });
-  pg.addEventListener('touchcancel', () => endDrag(true), { passive: true });
+  pg.addEventListener('touchcancel', () => { tid = null; endDrag(true); }, { passive: true });
+  /* app in secondo piano o schermo ruotato a metà piega: il gesto si chiude, il foglio non resta a metà */
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { tid = null; endDrag(true); stopFx(); } });
+  window.addEventListener('orientationchange', () => { tid = null; endDrag(true); });
   pg.addEventListener('wheel', e => {
     if (S.mode !== 'paged') return;
     e.preventDefault();
+    if (R.drag) return;
     const now = Date.now(); if (now - R.wheelT < 380) return;
     const d = Math.abs(e.deltaY) > Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
     if (Math.abs(d) < 8) return;
