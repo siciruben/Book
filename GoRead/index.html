@@ -10,55 +10,64 @@
 <meta name="format-detection" content="telephone=no">
 <meta name="color-scheme" content="light dark">
 <title>GoRead</title>
-<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#202124" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f6f0e4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#17130f" media="(prefers-color-scheme: dark)">
 <meta name="description" content="GoRead: libreria e lettore EPUB che vive nel browser.">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400;1,700&family=Literata:ital,opsz,wght@0,7..72,400..700;1,7..72,400..700&family=Newsreader:ital,opsz,wght@0,6..72,400..700;1,6..72,400..700&family=Roboto:wght@400;500;700&family=Source+Serif+4:ital,opsz,wght@0,8..60,400..700;1,8..60,400..700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:ital,wght@0,400;0,700;1,400;1,700&family=Crimson+Pro:ital,wght@0,300..800;1,300..800&family=IBM+Plex+Serif:ital,wght@0,400;0,500;0,600;1,400;1,500&family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&family=Literata:ital,opsz,wght@0,7..72,400..700;1,7..72,400..700&family=Lora:ital,wght@0,400..700;1,400..700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
 <div id="app">
 
   <main id="library" class="view">
-    <header class="lib-top">
-      <div class="brand"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 6.5C10 5 7.5 4.5 4.5 4.5v13c3 0 5.5.5 7.5 2 2-1.5 4.5-2 7.5-2v-13c-3 0-5.5.5-7.5 2zM12 6.5v13"/></svg></span><h1>Go<b>Read</b></h1></div>
-      <div class="lib-actions">
-        <label class="search-pill"><span class="sp-ic" id="icLibSearch"></span><input id="libSearch" type="search" placeholder="Cerca nella libreria" aria-label="Cerca nella libreria" autocomplete="off"></label>
-        <button id="btnView" class="ib" aria-label="Cambia vista"></button>
-        <button id="btnAdd" class="btn primary" aria-label="Aggiungi libri"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Aggiungi libri</span></button>
-        <input id="fileIn" type="file" accept=".epub,application/epub+zip" multiple hidden>
-      </div>
-    </header>
-    <div class="lib-scroll" id="libScroll">
-      <div class="lib-in">
-        <section id="hero" class="hero"></section>
-        <nav id="shelfTabs" class="tabs" aria-label="Raccolte"></nav>
-        <div class="sortrow">
-          <span id="countLbl" class="muted"></span>
-          <span id="shelfTools"></span>
-          <label class="sortsel"><span class="muted">Ordina per</span>
-            <select id="sortSel" aria-label="Ordina">
-              <option value="recent">Ultima lettura</option>
-              <option value="title">Titolo</option>
-              <option value="author">Autore</option>
-              <option value="progress">Avanzamento</option>
-              <option value="added">Aggiunti di recente</option>
-            </select>
-          </label>
-        </div>
-        <div id="grid" class="grid"></div>
-        <div id="emptyMsg" class="empty" hidden></div>
-      </div>
+    <div id="tabpages">
+      <section id="pgToday" class="tabpage"><div class="pg-scroll"><div class="pg-in" id="todayIn"></div></div></section>
+      <section id="pgLib" class="tabpage" hidden>
+        <div class="pg-scroll"><div class="pg-in wide">
+          <div class="pg-head"><h1 class="pg-title">Libreria</h1>
+            <div class="pg-acts"><button id="btnView" class="rb" aria-label="Cambia vista"></button><button id="btnAdd" class="rb dark" aria-label="Aggiungi libri"></button></div>
+            <input id="fileIn" type="file" accept=".epub,application/epub+zip" multiple hidden>
+          </div>
+          <label class="ul-search"><span id="icLibSearch"></span><input id="libSearch" type="search" placeholder="Cerca titolo o autore" aria-label="Cerca titolo o autore" autocomplete="off"></label>
+          <nav id="statusTabs" class="stabs" aria-label="Stato di lettura"></nav>
+          <div id="shelfChips" class="chips" aria-label="Raccolte"></div>
+          <div class="sortrow">
+            <span id="countLbl" class="muted"></span>
+            <span class="tools"><span id="shelfTools"></span>
+              <label class="sortsel"><select id="sortSel" aria-label="Ordina">
+                <option value="recent">Ultima lettura</option>
+                <option value="title">Titolo</option>
+                <option value="author">Autore</option>
+                <option value="progress">Avanzamento</option>
+                <option value="added">Aggiunti di recente</option>
+              </select></label>
+            </span>
+          </div>
+          <div id="grid" class="grid"></div>
+          <div id="emptyMsg" class="empty" hidden></div>
+        </div></div>
+      </section>
+      <section id="pgSearch" class="tabpage" hidden>
+        <div class="pg-scroll"><div class="pg-in">
+          <h1 class="pg-title">Cerca</h1>
+          <label class="ul-search"><span id="icGSearch"></span><input id="gSearch" type="search" placeholder="Libri, frasi evidenziate, note" aria-label="Cerca nella libreria" autocomplete="off" enterkeyhint="search"></label>
+          <div id="srRes"></div>
+        </div></div>
+      </section>
+      <section id="pgStats" class="tabpage" hidden><div class="pg-scroll"><div class="pg-in" id="statsIn"></div></div></section>
     </div>
+    <nav id="tabbar" aria-label="Sezioni"></nav>
     <div id="dropOverlay" hidden><div>Rilascia i file EPUB per aggiungerli</div></div>
   </main>
 
-  <div id="reader" class="view" hidden data-rt="bianco">
+  <section id="bookpage" class="view" hidden aria-label="Scheda libro"></section>
+
+  <div id="reader" class="view" hidden data-rt="carta">
     <div id="runHead"></div>
     <div id="page">
       <button id="scPrev" class="scbtn" hidden>Sezione precedente</button>
@@ -72,21 +81,18 @@
       <div class="rtitle" id="rTitle"></div>
       <button id="bToc" class="ib" aria-label="Indice e note"></button>
       <button id="bSearch" class="ib" aria-label="Cerca nel libro"></button>
-      <button id="bAa" class="ib aa" aria-label="Aspetto del testo">Aa</button>
       <button id="bMark" class="ib" aria-label="Segnalibro"></button>
+      <button id="bAa" class="ib aa" aria-label="Aspetto del testo">Aa</button>
       <button id="bMore" class="ib" aria-label="Altro"></button>
     </div>
 
     <div id="rBottom" class="bar bottom">
-      <div class="scrub">
-        <span id="scrubL" class="scrub-l"></span>
-        <div class="track">
-          <div id="ticks"></div>
-          <input id="scrub" type="range" min="0" max="1000" value="0" step="1" aria-label="Posizione nel libro">
-          <div id="scrubTip" class="tip" hidden></div>
-        </div>
-        <span id="scrubR" class="scrub-r"></span>
+      <div class="track">
+        <div id="ticks"></div>
+        <input id="scrub" class="sl" type="range" min="0" max="1000" value="0" step="1" aria-label="Posizione nel libro">
+        <div id="scrubTip" class="tip" hidden></div>
       </div>
+      <div class="scrub-lbls"><span id="scrubL"></span><span id="scrubR"></span></div>
     </div>
     <button id="footer" class="footer" aria-label="Cambia informazione di avanzamento"></button>
 

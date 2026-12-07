@@ -2,14 +2,14 @@
 
 Libreria e lettore EPUB che vive interamente nel browser: nessun server, nessun account. I libri, i segnalibri, le evidenziazioni e le statistiche restano sul tuo dispositivo (IndexedDB e localStorage).
 
-Interfaccia ispirata a Google Play Libri, con tema chiaro e scuro automatici.
+Interfaccia «Editoriale»: carta calda, titoli serif in corsivo (Crimson Pro), copertine come oggetti sullo scaffale, con tema chiaro e scuro automatici.
 
 ## Funzioni
 
 - Libreria con copertine, raccolte, ordinamento, vista a griglia o elenco
 - Effetti di sfogliamento (da «Aa»): stile Libri di iOS, con la pagina che scivola via con gli angoli arrotondati e segue il dito; oppure scorrimento, dissolvenza, nessuno
 - Ottimizzato per iPhone e mobile: aree sicure (notch e barra Home), installabile dalla schermata Home, niente zoom sui campi
-- Lettore a pagine o a scorrimento, con font, dimensioni, interlinea e temi (Bianco, Seppia, Salvia, Ardesia, Notte)
+- Lettore a pagine o a scorrimento, con font, dimensioni, interlinea e temi (Carta, Seppia, Salvia, Ardesia, Notte)
 - Indice, ricerca nel libro, segnalibri, evidenziazioni e note
 - Barra di avanzamento in basso: tocca il testo per scorrere tra tempo e pagine mancanti (capitolo → libro), «Pagina X di Y» e percentuale
 - Obiettivo giornaliero di lettura e serie di giorni
