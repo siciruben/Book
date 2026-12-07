@@ -7,7 +7,8 @@ Interfaccia ispirata a Google Play Libri, con tema chiaro e scuro automatici.
 ## Funzioni
 
 - Libreria con copertine, raccolte, ordinamento, vista a griglia o elenco
-- Effetti di sfogliamento: foglio che si gira (anche a doppia pagina), scorrimento, dissolvenza o nessuno (da «Aa»)
+- Effetti di sfogliamento (da «Aa»): stile Libri di iOS, con la pagina che scivola via con gli angoli arrotondati e segue il dito; oppure scorrimento, dissolvenza, nessuno
+- Ottimizzato per iPhone e mobile: aree sicure (notch e barra Home), installabile dalla schermata Home, niente zoom sui campi
 - Lettore a pagine o a scorrimento, con font, dimensioni, interlinea e temi (Bianco, Seppia, Salvia, Ardesia, Notte)
 - Indice, ricerca nel libro, segnalibri, evidenziazioni e note
 - Barra di avanzamento in basso: tocca il testo per scorrere tra tempo e pagine mancanti (capitolo → libro), «Pagina X di Y» e percentuale
@@ -25,6 +26,10 @@ python3 -m http.server 8000
 ```
 
 Trascina un file `.epub` nella finestra o premi «Aggiungi libri». I libri con DRM non si possono aprire.
+
+## Su iPhone
+
+Apri la pagina in Safari, tocca *Condividi → Aggiungi a Home*: GoRead si apre a schermo intero come un'app e funziona offline.
 
 ## Pubblicare su GitHub Pages
 

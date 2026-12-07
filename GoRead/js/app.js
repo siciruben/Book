@@ -667,66 +667,58 @@ const pageStart = p => R.starts[Math.min(p * R.cols, R.ncols - 1)] || 0;
 const pageEnd = p => { const j = (p + 1) * R.cols; return j < R.ncols ? R.starts[j] : R.ch.chars; };
 /* ---- effetti di sfogliamento ---- */
 const reduceMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-const FX_EASE = 'cubic-bezier(.5,.06,.28,.98)';
 function stopFx() { if (R.fx) { const f = R.fx; R.fx = null; f(); } }
-/* copia della pagina visibile: una faccia di carta ritagliata sulla metà (o sull'intera pagina) richiesta */
-function paperFace(pageIdx, x, w) {
-  const flow = $('#flow'), face = document.createElement('div');
-  face.className = 'pf';
-  Object.assign(face.style, { left: x + 'px', width: w + 'px' });
+function flowTo(p) { const f = $('#flow'); f.style.transition = 'none'; f.style.transform = `translate3d(${-p * (R.VW + R.G)}px,0,0)`; void f.offsetWidth; f.style.transition = ''; }
+const mk = (cls) => { const d = document.createElement('div'); d.className = cls; return d; };
+/* Stile "Libri" di iOS: la pagina è un foglio con gli angoli arrotondati che scivola via sopra quella successiva (o ritorna da sinistra) */
+function cardBegin(from, to) {
+  const fwd = to > from, rd = $('#reader'), pg = $('#page'), flow = $('#flow');
+  const card = mk('pcard'), dim = mk('pc-dim'), rh = mk('pc-rh'), body = mk('pc-pg');
+  rh.textContent = $('#runHead').textContent;
+  Object.assign(body.style, { left: pg.offsetLeft + 'px', top: pg.offsetTop + 'px', width: pg.offsetWidth + 'px', height: pg.offsetHeight + 'px' });
   const c = flow.cloneNode(true);
   c.removeAttribute('id'); c.className = 'flow-snap ' + flow.className;
-  Object.assign(c.style, { transition: 'none', opacity: 1, transform: `translate3d(${-pageIdx * (R.VW + R.G) - x}px,0,0)` });
-  face.appendChild(c);
-  return face;
+  Object.assign(c.style, { transition: 'none', opacity: 1, transform: `translate3d(${-(fwd ? from : to) * (R.VW + R.G)}px,0,0)` });
+  body.appendChild(c); card.append(rh, body);
+  const w = rd.clientWidth;
+  rd.append(dim, card);
+  if (fwd) flowTo(to);               /* sotto compare già la pagina nuova */
+  const st = { fwd, from, to, w, card, dim, x: fwd ? 0 : -w, done: false };
+  cardSet(st, st.x);
+  return st;
+}
+function cardSet(st, x) {
+  st.x = x;
+  const cover = st.fwd ? 1 + x / st.w : (x + st.w) / st.w;          /* quanta parte dello schermo copre il foglio */
+  st.card.style.transform = `translate3d(${x}px,0,0)`;
+  st.dim.style.opacity = (0.26 * cover).toFixed(3);
+  const sh = `translate3d(${(0.16 * st.w * cover).toFixed(1)}px,0,0)`;
+  $('#page').style.transform = sh; $('#runHead').style.transform = sh;
+  st.card.style.setProperty('--sh', (0.5 * Math.min(1, cover * 1.6)).toFixed(3));
+}
+function cardEnd(st, commit) {
+  if (st.done) return; st.done = true;
+  st.card.remove(); st.dim.remove();
+  $('#page').style.transform = ''; $('#runHead').style.transform = '';
+  if (st.fwd && !commit) flowTo(st.from);
+  if (!st.fwd && commit) flowTo(st.to);
+}
+function cardAnimate(st, toX, dur, commit, then) {
+  const x0 = st.x, t0 = performance.now();
+  const ease = t => 1 - Math.pow(1 - t, 3.2);
+  let raf = 0, over = false;
+  const finish = () => { if (over) return; over = true; cancelAnimationFrame(raf); cardEnd(st, commit); if (R.fx === finish) R.fx = null; if (then) then(); };
+  R.fx = finish;
+  const step = now => {
+    const t = Math.min(1, (now - t0) / dur);
+    cardSet(st, x0 + (toX - x0) * ease(t));
+    if (t < 1) raf = requestAnimationFrame(step); else finish();
+  };
+  raf = requestAnimationFrame(step);
 }
 function turnFx(from, to) {
-  const pg = $('#page'), flow = $('#flow'), fwd = to > from, spread = R.cols === 2, VW = R.VW, G = R.G, half = VW / 2;
-  const t = n => `translate3d(${-n * (VW + G)}px,0,0)`;
-  const layer = document.createElement('div'); layer.className = 'pf-layer';
-  const kill = () => { layer.remove(); };
-  const dur = spread ? 620 : 520;
-  let anims = [];
-  if (!spread) {
-    /* pagina singola: il foglio ruota sul margine sinistro */
-    const f = paperFace(fwd ? from : to, 0, VW);
-    f.style.transformOrigin = '0 50%'; f.style.zIndex = 2;
-    const sh = document.createElement('i'); sh.className = 'pf-sh'; f.appendChild(sh);
-    const cast = document.createElement('i'); cast.className = 'pf-cast'; cast.style.cssText = 'left:0;width:100%';
-    layer.append(cast, f); pg.appendChild(layer);
-    const a = fwd ? ['perspective(2200px) rotateY(0deg)', 'perspective(2200px) rotateY(-92deg)'] : ['perspective(2200px) rotateY(-92deg)', 'perspective(2200px) rotateY(0deg)'];
-    if (fwd) { flow.style.transition = 'none'; flow.style.transform = t(to); void flow.offsetWidth; flow.style.transition = ''; }
-    anims.push(f.animate({ transform: a }, { duration: dur, easing: FX_EASE, fill: 'both' }));
-    anims.push(sh.animate({ opacity: fwd ? [0, .55] : [.55, 0] }, { duration: dur, easing: FX_EASE, fill: 'both' }));
-    anims.push(cast.animate({ opacity: fwd ? [.35, 0] : [0, .35] }, { duration: dur, easing: FX_EASE, fill: 'both' }));
-    var done = () => { if (!fwd) { flow.style.transition = 'none'; flow.style.transform = t(to); void flow.offsetWidth; flow.style.transition = ''; } };
-  } else {
-    /* doppia pagina: il foglio destro si ribalta attorno al dorso e atterra a sinistra (o il contrario) */
-    const stat = paperFace(fwd ? from : from, 0, half); /* metà sinistra vecchia */
-    const statR = paperFace(from, half, half);          /* metà destra vecchia */
-    const flip = document.createElement('div'); flip.className = 'pf flip'; Object.assign(flip.style, { left: half + 'px', width: half + 'px', transformOrigin: '0 50%', zIndex: 3 });
-    const front = paperFace(fwd ? from : to, half, half); front.className = 'pf face'; front.style.left = '0'; front.style.backfaceVisibility = 'hidden';
-    const back = paperFace(fwd ? to : from, 0, half); back.className = 'pf face back'; back.style.left = '0'; back.style.transform = 'rotateY(180deg)'; back.style.backfaceVisibility = 'hidden';
-    const shF = document.createElement('i'); shF.className = 'pf-sh'; front.appendChild(shF);
-    const shB = document.createElement('i'); shB.className = 'pf-sh rev'; back.appendChild(shB);
-    flip.append(front, back);
-    const castR = document.createElement('i'); castR.className = 'pf-cast r'; castR.style.cssText = `left:${half}px;width:${half}px`;
-    layer.append(fwd ? stat : statR, castR, flip);
-    stat.style.zIndex = statR.style.zIndex = 1;
-    pg.appendChild(layer);
-    flow.style.transition = 'none'; flow.style.transform = t(to); void flow.offsetWidth; flow.style.transition = '';
-    const a = fwd ? ['perspective(2600px) rotateY(0deg)', 'perspective(2600px) rotateY(-180deg)'] : ['perspective(2600px) rotateY(-180deg)', 'perspective(2600px) rotateY(0deg)'];
-    anims.push(flip.animate({ transform: a }, { duration: dur, easing: FX_EASE, fill: 'both' }));
-    anims.push(shF.animate({ opacity: fwd ? [0, .5, .5] : [.5, .5, 0] }, { duration: dur, easing: 'linear', fill: 'both' }));
-    anims.push(shB.animate({ opacity: fwd ? [.5, .5, 0] : [0, .5, .5] }, { duration: dur, easing: 'linear', fill: 'both' }));
-    var done = null;
-  }
-  return new Promise(res => {
-    let fin = false;
-    const end = () => { if (fin) return; fin = true; anims.forEach(x => { try { x.cancel(); } catch (e) { /* ok */ } }); if (done) done(); kill(); res(); };
-    R.fx = end;
-    anims[0].onfinish = () => { if (R.fx === end) R.fx = null; end(); };
-  });
+  const st = cardBegin(from, to);
+  cardAnimate(st, st.fwd ? -st.w : 0, 420, true);
 }
 function fadeFx(to) {
   const flow = $('#flow');
@@ -1304,13 +1296,44 @@ function bindReader() {
       if (S.mode === 'paged' && S.tapNav && x < 0.2) prev(); else if (S.mode === 'paged' && S.tapNav && x > 0.8) next(); else setChrome(!R.chrome);
     }
   });
-  let tx = 0, ty = 0, tt = 0;
-  pg.addEventListener('touchstart', e => { const t = e.changedTouches[0]; tx = t.clientX; ty = t.clientY; tt = Date.now(); }, { passive: true });
+  let tx = 0, ty = 0, tt = 0, drag = null, lastX = 0, lastT = 0, vx = 0, swiped = false;
+  const canDrag = () => S.mode === 'paged' && S.turn === 'sfoglia' && !reduceMotion() && !R.busy && R.ch;
+  pg.addEventListener('touchstart', e => {
+    const t = e.changedTouches[0]; tx = lastX = t.clientX; ty = t.clientY; tt = lastT = Date.now(); vx = 0; swiped = false;
+    stopFx();
+  }, { passive: true });
+  pg.addEventListener('touchmove', e => {
+    if (e.touches.length > 1 || getSelection().toString().trim()) return;
+    const t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty, now = Date.now();
+    if (now > lastT) vx = 0.7 * vx + 0.3 * ((t.clientX - lastX) / (now - lastT));
+    lastX = t.clientX; lastT = now;
+    if (!drag) {
+      if (!canDrag() || Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
+      const fwd = dx < 0, to = R.page + (fwd ? 1 : -1);
+      if (to < 0 || to > R.pages - 1) return;           /* cambio di capitolo: gestito dal gesto semplice */
+      hideBack(); clearTemp(); hideBars(); if (R.chrome) setChrome(false);
+      drag = cardBegin(R.page, to); drag.x0 = dx; swiped = true;
+    }
+    const w = drag.w, off = dx - Math.sign(dx) * 10;
+    cardSet(drag, drag.fwd ? clamp(Math.min(0, off), -w, 0) : clamp(Math.max(0, off) - w, -w, 0));
+    if (e.cancelable) e.preventDefault();
+  }, { passive: false });
+  const endDrag = (cancel) => {
+    if (!drag) return; const d = drag; drag = null;
+    const cover = d.fwd ? 1 + d.x / d.w : (d.x + d.w) / d.w, progress = 1 - cover;
+    const flick = d.fwd ? vx < -0.35 : vx > 0.35, back = d.fwd ? vx > 0.35 : vx < -0.35;
+    const commit = !cancel && !back && (progress > 0.28 || flick) ;
+    const target = commit ? (d.fwd ? -d.w : 0) : (d.fwd ? 0 : -d.w);
+    const dur = clamp(Math.abs(target - d.x) / d.w * 380 + 120, 140, 380);
+    cardAnimate(d, target, dur, commit, () => { if (commit) setPage(d.to, { instant: true }); });
+  };
   pg.addEventListener('touchend', e => {
-    if (S.mode !== 'paged' || getSelection().toString().trim()) return;
+    if (drag) { endDrag(false); return; }
+    if (swiped || S.mode !== 'paged' || getSelection().toString().trim()) return;
     const t = e.changedTouches[0], dx = t.clientX - tx, dy = t.clientY - ty;
     if (Math.abs(dx) > 55 && Math.abs(dy) < 60 && Date.now() - tt < 700) { dx < 0 ? next() : prev(); }
   }, { passive: true });
+  pg.addEventListener('touchcancel', () => endDrag(true), { passive: true });
   pg.addEventListener('wheel', e => {
     if (S.mode !== 'paged') return;
     e.preventDefault();

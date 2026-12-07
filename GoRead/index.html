@@ -2,12 +2,19 @@
 <html lang="it">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="GoRead">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
+<meta name="color-scheme" content="light dark">
 <title>GoRead</title>
-<meta name="theme-color" content="#1a73e8">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#202124" media="(prefers-color-scheme: dark)">
 <meta name="description" content="GoRead: libreria e lettore EPUB che vive nel browser.">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -23,7 +30,7 @@
       <div class="lib-actions">
         <label class="search-pill"><span class="sp-ic" id="icLibSearch"></span><input id="libSearch" type="search" placeholder="Cerca nella libreria" aria-label="Cerca nella libreria" autocomplete="off"></label>
         <button id="btnView" class="ib" aria-label="Cambia vista"></button>
-        <button id="btnAdd" class="btn primary">Aggiungi libri</button>
+        <button id="btnAdd" class="btn primary" aria-label="Aggiungi libri"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>Aggiungi libri</span></button>
         <input id="fileIn" type="file" accept=".epub,application/epub+zip" multiple hidden>
       </div>
     </header>

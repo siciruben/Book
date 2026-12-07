@@ -328,15 +328,87 @@ body{font-family:var(--ui);letter-spacing:.005em}
 .sheet-h h2,.empty h2{font-family:var(--display)}
 .cover.gen .g-t{font-family:Georgia,serif}
 
-/* ---------- effetto sfogliamento ---------- */
-.pf-layer{position:absolute;inset:0;z-index:4;pointer-events:none;overflow:hidden}
-.pf{position:absolute;top:0;bottom:0;overflow:hidden;background:var(--bg);transform-style:preserve-3d}
-.pf.flip{background:transparent;overflow:visible}
-.pf.flip>.pf.face{position:absolute;top:0;bottom:0;left:0;width:100%;overflow:hidden;background:var(--bg)}
-.pf .flow-snap{position:absolute;top:0;left:0;margin:0;will-change:auto}
-.pf-sh{position:absolute;inset:0;pointer-events:none;opacity:0;background:linear-gradient(90deg,rgba(0,0,0,.28),rgba(0,0,0,.04) 40%,rgba(0,0,0,0) 100%)}
-.pf-sh.rev{background:linear-gradient(270deg,rgba(0,0,0,.28),rgba(0,0,0,.04) 40%,rgba(0,0,0,0) 100%)}
-.pf-cast{position:absolute;top:0;bottom:0;pointer-events:none;background:linear-gradient(90deg,rgba(0,0,0,.16),rgba(0,0,0,0) 30%);z-index:1}
-.pf-cast.r{background:linear-gradient(90deg,rgba(0,0,0,.16),rgba(0,0,0,0) 30%)}
-.pf-layer>.pf-cast{z-index:2}
-[data-rt="notte"] .pf-sh,[data-rt="ardesia"] .pf-sh{filter:brightness(.6)}
+/* ---------- effetto sfogliamento (stile Libri di iOS) ---------- */
+.pcard{position:absolute;inset:0;z-index:4;background:var(--bg);border-radius:0 var(--cr,18px) var(--cr,18px) 0;box-shadow:0 0 calc(46px*var(--sh,.5)) rgba(0,0,0,calc(.5*var(--sh,.5))),0 0 0 .5px rgba(0,0,0,.12);overflow:hidden;pointer-events:none;will-change:transform;touch-action:none}
+.pc-dim{position:absolute;inset:0;z-index:3;background:#000;pointer-events:none;opacity:0}
+.pc-rh{position:absolute;top:0;left:0;right:0;height:var(--mt);display:flex;align-items:flex-end;justify-content:center;padding:0 60px 12px;font-size:12px;color:var(--muted);letter-spacing:.03em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pc-pg{position:absolute;overflow:hidden}
+.pc-pg .flow-snap{position:absolute;top:0;left:0;margin:0}
+@media (pointer:coarse){.pcard{--cr:46px}}
+
+/* ---------- ottimizzazioni iPhone / mobile ---------- */
+:root{--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px)}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;overscroll-behavior:none}
+body{position:fixed;inset:0;height:auto;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;overscroll-behavior:none;touch-action:manipulation}
+#app{position:absolute;inset:0;height:auto}
+button,.card,.tab,.chip,label{touch-action:manipulation;-webkit-user-select:none;user-select:none}
+input,textarea,select{font-size:16px;-webkit-user-select:text;user-select:text}
+.search-pill input{font-size:16px}
+.bar,.floatbar,#aaPop,.sheet,#drawer{-webkit-backdrop-filter:blur(14px)}
+.bar{-webkit-backdrop-filter:blur(14px)}
+/* libreria */
+.lib-top{padding-top:calc(10px + var(--sat));padding-left:calc(24px + var(--sal));padding-right:calc(24px + var(--sar))}
+.lib-in{padding-left:calc(24px + var(--sal));padding-right:calc(24px + var(--sar));padding-bottom:calc(72px + var(--sab))}
+.lib-scroll{-webkit-overflow-scrolling:touch}
+/* lettore */
+#reader{--mt:calc(54px + var(--sat));--mb:calc(48px + var(--sab))}
+.bar.top{height:calc(52px + var(--sat));padding-top:var(--sat);padding-left:calc(6px + var(--sal));padding-right:calc(6px + var(--sar))}
+.bar.bottom{padding-bottom:calc(40px + var(--sab));padding-left:calc(14px + var(--sal));padding-right:calc(14px + var(--sar))}
+.footer{bottom:calc(8px + var(--sab))}
+.pill{bottom:calc(62px + var(--sab))}.ttsbar{bottom:calc(56px + var(--sab))}
+#aaPop{top:calc(56px + var(--sat));max-height:calc(100% - 130px - var(--sat) - var(--sab));-webkit-overflow-scrolling:touch}
+#drawer{padding-top:var(--sat);padding-bottom:var(--sab)}
+.dbody{-webkit-overflow-scrolling:touch}
+.sheet{padding-bottom:var(--sab)}
+#toast{bottom:calc(76px + var(--sab))}
+#runHead{padding-left:calc(60px + var(--sal));padding-right:calc(60px + var(--sar))}
+.ib{width:44px;height:44px}
+@media (max-width:700px){
+  .lib-top{padding-left:calc(14px + var(--sal));padding-right:calc(14px + var(--sar))}
+  .lib-in{padding-left:calc(16px + var(--sal));padding-right:calc(16px + var(--sar))}
+  #toast{left:50%;transform:translate(-50%,20px);text-align:center}#toast.on{transform:translate(-50%,0)}
+  .cont .cover{width:92px}
+  .cont-t{font-size:22px}
+  .grid{grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:22px 14px}
+  .sortrow{gap:6px}
+  .scrub{gap:8px}
+  .btn{min-height:44px}
+}
+@media (hover:none){.card:hover .cover{transform:none;box-shadow:var(--shadow)}}
+@media (display-mode:standalone){body{background:var(--bg)}}
+
+#btnAdd{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+@media (max-width:700px){
+  #btnAdd{width:44px;height:44px;padding:0;justify-content:center;border-radius:50%;min-height:0}
+  #btnAdd span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+  .lib-top{flex-wrap:wrap;gap:8px 4px}
+}
+[data-rt="notte"] .pcard,[data-rt="ardesia"] .pcard{box-shadow:0 0 0 1px rgba(255,255,255,.16),0 0 calc(30px*var(--sh,.5)) rgba(255,255,255,calc(.10*var(--sh,.5)))}
+@media (max-width:700px){.lib-top .brand{flex:1 1 0;min-width:0}.lib-top{flex-wrap:wrap;align-items:center}}
+
+/* copertina del "Continua a leggere": mantiene sempre le proporzioni 2:3, senza schiacciarsi */
+.cont{align-items:flex-start}
+.cont .cover{align-self:flex-start;flex:none;height:auto;aspect-ratio:2/3;width:112px}
+@media (max-width:700px){.cont{gap:14px}.cont .cover{width:96px}}
+@media (max-width:380px){.cont .cover{width:84px}}
+
+/* ---------- intestazione e card "continua" su mobile ---------- */
+.lib-top{padding-top:calc(var(--sat) + 14px)}
+@media (max-width:700px){
+  .lib-top{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;column-gap:8px;row-gap:12px;padding:calc(var(--sat) + 18px) calc(16px + var(--sar)) 12px calc(16px + var(--sal))}
+  .lib-actions{display:contents}
+  .lib-top .brand{grid-column:1;grid-row:1;order:0;flex:none;min-width:0;gap:10px}
+  .brand h1{font-size:26px;white-space:nowrap}
+  #btnView{grid-column:2;grid-row:1;order:0}
+  #btnAdd{grid-column:3;grid-row:1;order:0}
+  .search-pill{grid-column:1/-1;grid-row:2;order:0;max-width:none;margin:0;height:44px;flex:none!important}
+  .cont{display:grid;grid-template-columns:96px minmax(0,1fr);column-gap:14px;row-gap:0;align-items:start}
+  .cont .cover{grid-column:1;grid-row:1/5;width:96px}
+  .cont-b{display:contents}
+  .cont-b>.eyebrow,.cont-b>.cont-t,.cont-b>.cont-a{grid-column:2}
+  .cont-f{grid-column:1/-1;margin-top:16px;padding-top:0;gap:10px}
+  .cont-f .row{flex-direction:column;align-items:stretch;gap:12px}
+  .cont-f .row>span{text-align:left}
+  .cont-f .btn{width:100%;justify-content:center;min-height:46px}
+  .cont:not(:has(.cover)) {display:flex;flex-direction:column}
+}
