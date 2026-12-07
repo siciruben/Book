@@ -818,15 +818,14 @@ function syncStatusBar(rt) {
 /* iOS 26 nelle web app ignora theme-color e rilegge il colore solo quando in cima compare o sparisce un livello. */
 let sbTimer;
 function repaintStatusBar(bg) {
-  let el = $('#sbTint');
-  if (!el) { el = document.createElement('div'); el.id = 'sbTint'; el.setAttribute('aria-hidden', 'true'); document.body.appendChild(el); }
+  /* una striscia nuova al posto della vecchia, nello stesso istante: nessuna attesa rispetto al cambio di pagina */
   clearTimeout(sbTimer);
-  el.style.display = 'none';
-  el.style.backgroundColor = bg || 'var(--bg)';
-  sbTimer = setTimeout(() => {
-    el.style.display = 'block';
-    if (!bg) sbTimer = setTimeout(() => { el.style.display = 'none'; }, 300);   /* fuori dalla lettura non serve */
-  }, 60);
+  const old = $('#sbTint'); if (old) old.remove();
+  const el = document.createElement('div');
+  el.id = 'sbTint'; el.setAttribute('aria-hidden', 'true');
+  el.style.display = 'block'; el.style.backgroundColor = bg || 'var(--bg)';
+  document.body.appendChild(el);
+  if (!bg) sbTimer = setTimeout(() => el.remove(), 600);   /* fuori dalla lettura non serve */
 }
 /* Carica il carattere scelto prima di mostrare il testo, così non si vede quello di ripiego. */
 function loadReadingFont() {
