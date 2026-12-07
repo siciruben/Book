@@ -499,3 +499,6 @@ input,textarea,select{font-size:16px;-webkit-user-select:text;user-select:text}
 @media (prefers-reduced-motion:reduce){#ribbon.anim{transition-duration:.01s!important}}
 
 .pc-measure{position:absolute;overflow:hidden;visibility:hidden;pointer-events:none;z-index:-1}
+
+.bkcard{gap:14px}
+.bkcard .row{flex-wrap:wrap}

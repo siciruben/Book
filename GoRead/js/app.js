@@ -426,7 +426,11 @@ function renderStats() {
   <div class="pair"><div class="scard"><div class="eyebrow">Ritmo</div><div class="big">${nf(S.wpm)} <small>parole/min</small></div></div><div class="scard"><div class="eyebrow">Sessione media</div><div class="big">${avg == null ? '—' : avg} ${avg == null ? '' : '<small>min</small>'}</div></div></div>
   <div class="pair"><div class="scard"><div class="eyebrow">Serie record</div><div class="big">${best} <small>${plural(best, 'giorno', 'giorni')}</small></div></div><div class="scard"><div class="eyebrow">In totale</div><div class="big">${tot >= 3600 ? String(Math.round(tot / 360) / 10).replace('.', ',') + ' <small>ore</small>' : Math.round(tot / 60) + ' <small>min</small>'}</div></div></div>
   ${fin.length ? `<div class="sec-h"><h2>Finiti nel ${yr}</h2></div><div class="hrow">${fin.sort((a, b) => (b.finishedAt || b.opened) - (a.finishedAt || a.opened)).map(b => miniEl(b, esc(b.author))).join('')}</div>` : ''}
-  <div class="scard goalcard"><label for="goalR"><span>Obiettivo giornaliero</span><b id="goalV">${S.goal} min</b></label><input type="range" class="sl" id="goalR" min="5" max="180" step="5" value="${S.goal}" style="--p:${(S.goal - 5) / 175 * 100}%"><p class="muted" style="margin:0;font-size:13px">Il tempo conta solo mentre un libro è aperto e stai leggendo. La serie cresce per ogni giorno in cui raggiungi l’obiettivo.</p></div>`;
+  <div class="scard goalcard"><label for="goalR"><span>Obiettivo giornaliero</span><b id="goalV">${S.goal} min</b></label><input type="range" class="sl" id="goalR" min="5" max="180" step="5" value="${S.goal}" style="--p:${(S.goal - 5) / 175 * 100}%"><p class="muted" style="margin:0;font-size:13px">Il tempo conta solo mentre un libro è aperto e stai leggendo. La serie cresce per ogni giorno in cui raggiungi l’obiettivo.</p></div>
+  <div class="sec-h"><h2>Dati e backup</h2></div>
+  <div class="scard bkcard"><p class="muted" style="margin:0;font-size:13px">Salva in un unico file impostazioni, statistiche, progressi, segnalibri, evidenziazioni e note (con gli EPUB, se vuoi), e rimettili quando serve.</p><div class="row"><button class="btn primary" id="bkExp">Esporta</button><button class="btn" id="bkImp">Importa</button></div></div>`;
+  $('#bkExp').onclick = exportSheet;
+  $('#bkImp').onclick = () => $('#bkFile').click();
   $('#goalR').oninput = e => { S.goal = +e.target.value; e.target.style.setProperty('--p', (S.goal - 5) / 175 * 100 + '%'); $('#goalV').textContent = S.goal + ' min'; saveS(); };
   $('#goalR').onchange = () => renderStats();
   const hw = $('#heatWrap'); hw.scrollLeft = hw.scrollWidth;
@@ -746,6 +750,7 @@ function bindLibrary() {
   $('#btnAdd').innerHTML = I.plus;
   $('#btnAdd').onclick = () => $('#fileIn').click();
   $('#fileIn').onchange = e => { const f = [...e.target.files]; e.target.value = ''; importFiles(f); };
+  $('#bkFile').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) openBackup(f); };
   $('#libSearch').oninput = e => { libQuery = e.target.value; renderLibTab(); };
   $('#gSearch').oninput = e => { gQuery = e.target.value; renderSearch(); };
   $('#gSearch').onchange = rememberQuery;
@@ -2042,6 +2047,160 @@ function bindReader() {
   }).observe(rd);
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (S.rtheme === 'auto' && !rd.hidden) applyPrefs(); });
   if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { if (R.ch) relayoutSoon(); });
+}
+
+/* ======================= backup: esporta e importa ======================= */
+const BK_FORMAT = 1;
+const BK_USER = ['pos', 'progress', 'readSecs', 'finished', 'finishedAt', 'opened', 'shelves', 'bookmarks', 'hl'];
+const bkUser = b => { const o = { id: b.id, title: b.title, author: b.author, size: b.size }; for (const k of BK_USER) if (b[k] !== undefined) o[k] = b[k]; return o; };
+const bkSize = n => n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
+function bkSaveBlob(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+async function bkDeliver(blob, name) {
+  const f = new File([blob], name, { type: 'application/zip' });
+  if (navigator.canShare && navigator.canShare({ files: [f] })) {
+    try { await navigator.share({ files: [f], title: name }); return true; } catch (e) { if (e && e.name === 'AbortError') return false; }
+  }
+  bkSaveBlob(blob, name); return true;
+}
+
+function exportSheet() {
+  let full = false;
+  const tot = books.reduce((a, b) => a + (b.size || 0), 0);
+  const s = openSheet('Esporta backup', `<div class="seg" id="bkSeg"><button data-f="0" aria-pressed="true">Solo dati</button><button data-f="1" aria-pressed="false">Completo con EPUB</button></div>
+    <p class="muted" id="bkDesc" style="margin:0"></p>
+    <div class="row end"><button class="btn" data-no>Annulla</button><button class="btn primary" data-go>Esporta</button></div>`);
+  const desc = () => { $('#bkDesc', s).textContent = full
+    ? `Impostazioni, statistiche, progressi, segnalibri, evidenziazioni, note e i ${books.length} ${plural(books.length, 'libro', 'libri')} in EPUB. Il file pesa circa ${bkSize(tot)}: su iPhone, con molti libri, può richiedere memoria e tempo.`
+    : 'Impostazioni, statistiche, progressi, segnalibri, evidenziazioni e note. Pochi KB: va bene per il backup di ogni giorno. Gli EPUB non sono inclusi.'; };
+  desc();
+  $('#bkSeg', s).onclick = e => { const b = e.target.closest('button'); if (!b) return; full = b.dataset.f === '1'; $$('#bkSeg button', s).forEach(x => x.setAttribute('aria-pressed', x === b)); desc(); };
+  $('[data-no]', s).onclick = () => s.close();
+  $('[data-go]', s).onclick = () => { s.close(); exportBackup(full); };
+}
+
+async function exportBackup(full) {
+  if (!window.JSZip) { toast('Componente zip non disponibile.'); return; }
+  try {
+    await saveNow(); saveSNow();
+    const zip = new JSZip();
+    zip.file('manifest.json', JSON.stringify({ app: 'goread', format: BK_FORMAT, mode: full ? 'full' : 'data', created: new Date().toISOString(), books: books.length }));
+    zip.file('settings.json', JSON.stringify(S));
+    zip.file('books.json', JSON.stringify(books.map(bkUser)));
+    if (full) {
+      let i = 0;
+      for (const b of books) {
+        toast(`Preparo i libri… ${++i} di ${books.length}`, 0);
+        const rec = Object.assign({}, b); delete rec.cover; delete rec.cum;
+        if (b.cover) { rec.coverType = b.cover.type || 'image/jpeg'; zip.file(`books/${b.id}/cover`, b.cover, { compression: 'STORE' }); }
+        zip.file(`books/${b.id}/record.json`, JSON.stringify(rec));
+        const buf = await DB.file(b.id);
+        if (buf) zip.file(`books/${b.id}/book.epub`, buf, { compression: 'STORE' });
+        await sleep(0);
+      }
+    }
+    const blob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 6 } }, m => toast(`Creo il backup… ${Math.round(m.percent)}%`, 0));
+    $('#toast').classList.remove('on');
+    const name = `goread-backup-${dayKey()}${full ? '-completo' : ''}.zip`;
+    /* il pulsante dà un nuovo gesto dell'utente: serve al foglio di condivisione di iPhone */
+    const s = openSheet('Backup pronto', `<p class="muted" style="margin:0"><b>${esc(name)}</b><br>${bkSize(blob.size)}</p><div class="row end"><button class="btn" data-no>Chiudi</button><button class="btn primary" data-go>${navigator.canShare ? 'Condividi o salva' : 'Scarica'}</button></div>`);
+    $('[data-no]', s).onclick = () => s.close();
+    $('[data-go]', s).onclick = async () => { if (await bkDeliver(blob, name)) s.close(); };
+  } catch (e) { console.error(e); toast('Non sono riuscito a creare il backup: ' + ((e && e.message) || e), 6500); }
+}
+
+async function openBackup(file) {
+  let zip, man, imp, bs;
+  try {
+    zip = await JSZip.loadAsync(file);
+    man = JSON.parse(await zip.file('manifest.json').async('string'));
+    if (man.app !== 'goread') throw new Error('x');
+    imp = JSON.parse(await zip.file('settings.json').async('string'));
+    bs = JSON.parse(await zip.file('books.json').async('string'));
+    if (!Array.isArray(bs) || !imp || typeof imp !== 'object') throw new Error('x');
+  } catch (e) { toast('Questo file non è un backup di GoRead.', 5000); return; }
+  if (man.format > BK_FORMAT) { toast('Il backup arriva da una versione più recente di GoRead.', 6000); return; }
+  const find = ub => books.find(b => b.id === ub.id) || books.find(b => b.title === ub.title && b.author === ub.author && b.size === ub.size);
+  const hasEpub = ub => !!zip.file(`books/${ub.id}/book.epub`) && !!zip.file(`books/${ub.id}/record.json`);
+  const nHl = bs.reduce((a, b) => a + (b.hl ? b.hl.length : 0), 0), nBm = bs.reduce((a, b) => a + (b.bookmarks ? b.bookmarks.length : 0), 0);
+  const nDays = Object.keys(imp.days || {}).filter(k => imp.days[k] > 0).length;
+  const have = bs.filter(find).length, restorable = bs.filter(b => !find(b) && hasEpub(b)).length, missing = bs.length - have - restorable;
+  const sum = `${bs.length} ${plural(bs.length, 'libro', 'libri')}, ${nHl} ${plural(nHl, 'evidenziazione', 'evidenziazioni')}, ${nBm} ${plural(nBm, 'segnalibro', 'segnalibri')}, ${nDays} ${plural(nDays, 'giorno', 'giorni')} di lettura`;
+  const when = man.created ? new Date(man.created).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  let replace = false;
+  const MD = ['Tiene ciò che hai già e aggiunge o aggiorna ciò che manca: giorni e sessioni di lettura (vale il valore più alto), raccolte, segnalibri, evidenziazioni, note e avanzamento più recente. Le tue impostazioni restano come sono.',
+    'Le impostazioni e le statistiche diventano quelle del backup. Per i libri presenti nel backup, anche progresso, segnalibri, evidenziazioni e note vengono sostituiti. I libri non presenti nel backup restano come sono: nessun libro viene eliminato.'];
+  const s = openSheet('Importa backup', `<p style="margin:0"><b>${esc(sum)}</b>${when ? `<br><span class="muted">Backup del ${esc(when)}, ${man.mode === 'full' ? 'completo con EPUB' : 'solo dati'}</span>` : ''}</p>
+    <p class="muted" style="margin:0;font-size:14px">${have} ${plural(have, 'libro presente', 'libri presenti')} in libreria${restorable ? `, ${restorable} da ripristinare dal file` : ''}${missing ? `, ${missing} non ${plural(missing, 'trovato', 'trovati')}: ${plural(missing, 'i suoi dati verranno saltati', 'i loro dati verranno saltati')}` : ''}.</p>
+    <div class="seg" id="bkSeg"><button data-r="0" aria-pressed="true">Unisci</button><button data-r="1" aria-pressed="false">Sostituisci tutto</button></div>
+    <p class="muted" id="bkDesc" style="margin:0;font-size:14px">${MD[0]}</p>
+    <div class="row end"><button class="btn" data-no>Annulla</button><button class="btn primary" data-go>Importa</button></div>`);
+  $('#bkSeg', s).onclick = e => { const b = e.target.closest('button'); if (!b) return; replace = b.dataset.r === '1'; $$('#bkSeg button', s).forEach(x => x.setAttribute('aria-pressed', x === b)); $('#bkDesc', s).textContent = MD[+replace]; };
+  $('[data-no]', s).onclick = () => s.close();
+  $('[data-go]', s).onclick = async () => {
+    $('[data-go]', s).disabled = true; $('[data-no]', s).disabled = true;
+    try { const r = await applyBackup(zip, imp, bs, replace, find, hasEpub); s.close(); backupDone(r); }
+    catch (e) { console.error(e); s.close(); toast('Importazione non riuscita: ' + ((e && e.message) || e), 6500); }
+  };
+}
+
+const bkMax = (a, b) => { const o = Object.assign({}, a || {}); for (const k in (b || {})) { const v = +b[k]; if (v > (+o[k] || 0)) o[k] = v; } return o; };
+const bkUnion = (a, b, key) => { const o = (a || []).slice(), seen = new Set(o.map(key)); for (const x of (b || [])) { const k = key(x); if (!seen.has(k)) { seen.add(k); o.push(x); } } return o; };
+function bkMergeBook(l, u) {
+  const newer = (u.opened || 0) > (l.opened || 0);
+  if (newer && u.pos && u.pos.spine < l.spineChars.length) { l.pos = u.pos; l.progress = u.progress || 0; l.opened = u.opened; l.finished = !!u.finished; l.finishedAt = u.finishedAt; }
+  else if (!l.finishedAt && u.finishedAt && l.finished && u.finished) l.finishedAt = u.finishedAt;
+  l.readSecs = Math.max(l.readSecs || 0, u.readSecs || 0);
+  l.shelves = bkUnion(l.shelves, u.shelves, x => x);
+  l.bookmarks = bkUnion(l.bookmarks, u.bookmarks, m => m.id).filter((m, i, a) => a.findIndex(n => n.spine === m.spine && n.off === m.off) === i);
+  l.hl = bkUnion(l.hl, u.hl, h => h.id);
+}
+function bkReplaceBook(l, u) {
+  if (u.pos && u.pos.spine < l.spineChars.length) l.pos = u.pos;
+  l.progress = u.progress || 0; l.readSecs = u.readSecs || 0; l.finished = !!u.finished; l.finishedAt = u.finishedAt; l.opened = u.opened || 0;
+  l.shelves = (u.shelves || []).slice(); l.bookmarks = (u.bookmarks || []).slice(); l.hl = (u.hl || []).slice();
+}
+async function applyBackup(zip, imp, bs, replace, find, hasEpub) {
+  const rep = { merged: 0, restored: 0, missing: [] }, touched = new Set();
+  for (const u of bs) {
+    let l = find(u);
+    if (!l && hasEpub(u)) {
+      const rec = JSON.parse(await zip.file(`books/${u.id}/record.json`).async('string'));
+      const cf = zip.file(`books/${u.id}/cover`);
+      if (cf) rec.cover = new Blob([await cf.async('arraybuffer')], { type: rec.coverType || 'image/jpeg' });
+      delete rec.coverType;
+      await DB.putFile(rec.id, await zip.file(`books/${u.id}/book.epub`).async('arraybuffer'));
+      await DB.put(prep(rec)); books.push(rec); rep.restored++; touched.add(rec.id); continue;
+    }
+    if (!l) { rep.missing.push(u.title); continue; }
+    if (replace) bkReplaceBook(l, u); else bkMergeBook(l, u);
+    await DB.put(l); rep.merged++; touched.add(l.id);
+  }
+  const oldShelves = S.shelves.slice(), ish = Array.isArray(imp.shelves) ? imp.shelves.filter(x => x && x.id && x.name) : [];
+  if (replace) {
+    for (const k of Object.keys(DEF)) if (k in imp && typeof imp[k] === typeof DEF[k]) S[k] = imp[k]; else S[k] = DEF[k];
+    S.demoDone = true;
+    /* le raccolte usate dai libri non toccati non devono sparire */
+    S.shelves = bkUnion(ish, oldShelves.filter(sh => books.some(b => !touched.has(b.id) && b.shelves.includes(sh.id))), x => x.id);
+  } else {
+    S.days = bkMax(S.days, imp.days); S.sess = bkMax(S.sess, imp.sess);
+    S.shelves = bkUnion(S.shelves, ish, x => x.id);
+    S.recentQ = bkUnion(S.recentQ, Array.isArray(imp.recentQ) ? imp.recentQ : [], x => x).slice(0, 10);
+  }
+  S.days = S.days || {}; S.sess = S.sess || {}; S.recentQ = Array.isArray(S.recentQ) ? S.recentQ : []; S.shelves = S.shelves || [];
+  saveSNow(); renderLibrary();
+  return rep;
+}
+function backupDone(r) {
+  const n = r.merged + r.restored;
+  if (!r.missing.length) { toast(`Importazione completata: ${n} ${plural(n, 'libro aggiornato', 'libri aggiornati')}${r.restored ? `, ${r.restored} ripristinati dal file` : ''}.`, 5000); return; }
+  const s = openSheet('Importazione completata', `<p style="margin:0">Statistiche e impostazioni importate. ${n} ${plural(n, 'libro aggiornato', 'libri aggiornati')}${r.restored ? ` (${r.restored} ripristinati dal file)` : ''}.</p>
+    <p class="muted" style="margin:0;font-size:14px">${r.missing.length} ${plural(r.missing.length, 'libro non è in libreria, quindi i suoi segnalibri e le sue note sono stati saltati', 'libri non sono in libreria, quindi i loro segnalibri e le loro note sono stati saltati')}. Aggiungi gli EPUB e importa di nuovo lo stesso backup con «Unisci»:</p>
+    <ul style="margin:0;padding-left:20px;font-size:14px">${r.missing.slice(0, 12).map(t => `<li>${esc(t)}</li>`).join('')}${r.missing.length > 12 ? `<li>…e altri ${r.missing.length - 12}</li>` : ''}</ul>
+    <div class="row end"><button class="btn primary" data-ok>Ho capito</button></div>`);
+  $('[data-ok]', s).onclick = () => s.close();
 }
 
 /* ======================= avvio ======================= */
