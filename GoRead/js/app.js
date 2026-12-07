@@ -990,7 +990,8 @@ function footClone() {
 }
 const mk = (cls) => { const d = document.createElement('div'); d.className = cls; return d; };
 /* Stile "Libri" di iOS: la pagina è un foglio con gli angoli arrotondati che scivola via sopra quella successiva (o ritorna da sinistra) */
-function cardBegin(from, to, gesture) {
+function cardBegin(from, to, gesture, opts) {
+  const chap = !!(opts && opts.chapter);   /* cambio di capitolo: la pagina di destinazione non esiste ancora, la carica chapBegin */
   const fwd = to > from, rd = $('#reader'), pg = $('#page'), flow = $('#flow');
   const card = mk('pcard'), dim = mk('pc-dim'), rh = mk('pc-rh'), body = mk('pc-pg');
   rh.textContent = $('#runHead').textContent;
@@ -1001,7 +1002,7 @@ function cardBegin(from, to, gesture) {
   Object.assign(body.style, { left: '0px', top: '0px', width: rd.clientWidth + 'px', height: rd.clientHeight + 'px', overflow: 'visible' });
   const cardPg = from, underPg = to; // in entrambi i versi il foglio che si muove è la pagina di partenza
   const rb = bmOnPage(cardPg) ? mk('pc-rb') : null;
-  setRibbon(!!bmOnPage(underPg), false);
+  if (!chap) setRibbon(!!bmOnPage(underPg), false);
   $('#footer').style.zIndex = 2;
   const c = flow.cloneNode(true);
   c.removeAttribute('id'); c.className = 'flow-snap ' + flow.className;
@@ -1010,7 +1011,7 @@ function cardBegin(from, to, gesture) {
   body.appendChild(rh); body.appendChild(c); if (ft) body.appendChild(ft); if (rb) body.appendChild(rb); card.append(body);
   const w = rd.clientWidth;
   rd.append(dim, card);
-  flowTo(to);                        /* sotto compare già la pagina di destinazione, in avanti e all'indietro */
+  if (!chap) flowTo(to);             /* sotto compare già la pagina di destinazione, in avanti e all'indietro */
   const st = { fwd, from, to, w, card, dim, x: fwd ? 0 : -w, done: false };
   if (S.turn === 'curl' && window.GoCurl && GoCurl.init(st, card, rd, { clientY: gesture && gesture.clientY, stride: R.VW + R.G })) dim.style.display = 'none';   /* piega geometrica che segue il punto di presa */
   cardSet(st, st.x);
@@ -1033,14 +1034,19 @@ function cardEnd(st, commit) {
   if (st.done) return; st.done = true;
   st.card.remove(); st.dim.remove(); if (st.cu) st.cu.end();
   $('#page').style.transform = ''; $('#runHead').style.transform = ''; $('#footer').style.translate = ''; $('#footer').style.zIndex = ''; $('#ribbon').style.translate = '';
-  if (!commit) flowTo(st.from);       /* annullato: si torna alla pagina di partenza (in commit resta già la destinazione) */
+  if (!commit && !st.chap) flowTo(st.from);       /* annullato: si torna alla pagina di partenza (in commit resta già la destinazione) */
   syncRibbon(false);
 }
 function cardAnimate(st, toX, dur, commit, then) {
   const x0 = st.x, t0 = performance.now();
   const ease = st.io ? (t => t * t * t * (t * (6 * t - 15) + 10)) : (t => 1 - Math.pow(1 - t, 3.2));   /* curl: partenza e arrivo dolci */
   let raf = 0, over = false;
-  const finish = () => { if (over) return; over = true; cancelAnimationFrame(raf); cardEnd(st, commit); if (R.fx === finish) R.fx = null; if (then) then(); };
+  const finish = () => {
+    if (over) return; over = true; cancelAnimationFrame(raf);
+    const done = () => { cardEnd(st, commit); if (R.fx === finish) R.fx = null; if (then) then(); };
+    /* capitolo: se il gesto è annullato, sotto va ricaricato il capitolo di partenza prima di togliere il foglio */
+    if (st.chap && !commit) { go(st.chap.spine0, { off: st.chap.off0, cause: 'layout' }).then(done, done); } else done();
+  };
   R.fx = finish;
   const lift0 = st.cu ? st.cu.lift : 0;
   const step = now => {
@@ -1059,6 +1065,21 @@ function turnFx(from, to) {
   if (st.cu) { st.io = true; st.cu.programmatic = true; }
   cardAnimate(st, st.fwd ? -st.w : 0, 420, true);
 }
+/* Cambio di capitolo con lo stesso effetto: il foglio è la copia della pagina attuale e resta sopra mentre sotto si carica il capitolo nuovo */
+function chapBegin(dir, gesture) {
+  const spine0 = R.spine, off0 = pageStart(R.page);
+  const st = cardBegin(R.page, R.page + dir, gesture, { chapter: true });
+  st.chap = { spine0, off0, ready: go(spine0 + dir, { page: dir > 0 ? 'first' : 'last', cause: 'turn' }) };
+  return st;
+}
+async function chapterTurn(dir) {
+  const st = chapBegin(dir);
+  if (st.cu) { st.io = true; st.cu.programmatic = true; }
+  await st.chap.ready;
+  if (st.done) return;
+  cardAnimate(st, st.fwd ? -st.w : 0, 420, true);
+}
+const cardFx = () => S.mode === 'paged' && (S.turn === 'sfoglia' || S.turn === 'curl') && !reduceMotion();
 /* Dissolvenza incrociata: la pagina nuova è già sotto, la copia della vecchia svanisce sopra (nessun lampo di vuoto) */
 function fadeFx(from, to) {
   const rd = $('#reader'), pg = $('#page'), flow = $('#flow');
@@ -1308,7 +1329,7 @@ async function next() {
   hideBack(); clearTemp(); hideBars();
   if (S.mode === 'paged') { if (R.page < R.pages - 1) { setPage(R.page + 1); if (R.chrome) setChrome(false); return; } }
   else { const pg = $('#page'); if (pg.scrollTop + pg.clientHeight < pg.scrollHeight - 6) { pg.scrollBy({ top: pg.clientHeight * 0.88, behavior: 'smooth' }); return; } }
-  if (R.spine < R.book.spine.length - 1) await go(R.spine + 1, { page: 'first', cause: 'turn' });
+  if (R.spine < R.book.spine.length - 1) { if (cardFx()) await chapterTurn(1); else await go(R.spine + 1, { page: 'first', cause: 'turn' }); }
   else finishBook();
 }
 async function prev() {
@@ -1316,7 +1337,7 @@ async function prev() {
   hideBack(); clearTemp(); hideBars();
   if (S.mode === 'paged') { if (R.page > 0) { setPage(R.page - 1); if (R.chrome) setChrome(false); return; } }
   else { const pg = $('#page'); if (pg.scrollTop > 4) { pg.scrollBy({ top: -pg.clientHeight * 0.88, behavior: 'smooth' }); return; } }
-  if (R.spine > 0) await go(R.spine - 1, { page: 'last', cause: 'turn' });
+  if (R.spine > 0) { if (cardFx()) await chapterTurn(-1); else await go(R.spine - 1, { page: 'last', cause: 'turn' }); }
 }
 function finishBook() {
   const r = R.rec;
@@ -1569,7 +1590,7 @@ function buildAa() {
     <button data-cyc="margin"><span class="k">Margini</span><span class="v">${MARGIN_NAMES[S.margin] || 'Medi'}</span></button>
     <button data-cyc="justify"><span class="k">Giustif.</span><span class="v">${S.justify ? 'Sì' : 'No'}</span></button>
   </div>
-  <div class="aa-sec"><div class="sect">Effetto pagina</div>${seg('turn', [['sfoglia', 'Libro'], ['curl', 'Curl realistico'], ['scorri', 'Scorri'], ['dissolvi', 'Dissolvi'], ['nessuno', 'Nessuno']])}</div>
+  <div class="aa-sec"><div class="sect">Effetto pagina</div>${seg('turn', [['sfoglia', 'Libro'], ['curl', 'Curl'], ['scorri', 'Scorri'], ['dissolvi', 'Dissolvi'], ['nessuno', 'Nessuno']])}</div>
   <details class="more"${keepOpen ? ' open' : ''}><summary>Altre impostazioni</summary>
     <div class="aa-sec"><div class="sect">Disposizione</div>${seg('mode', [['paged', 'Pagine'], ['scroll', 'Scorrimento']])}</div>
     <div class="aa-sec"><div class="sect">Doppia pagina (schermi larghi)</div>${seg('spread', [['auto', 'Automatica'], ['single', 'Singola']])}</div>
@@ -1784,13 +1805,35 @@ function bindReader() {
   const canDrag = () => S.mode === 'paged' && (S.turn === 'sfoglia' || S.turn === 'curl') && !reduceMotion() && !R.busy && R.ch;
   // Render at most once per display frame: touch hardware can emit more
   // move events than the browser can paint, which otherwise wastes main-thread work.
+  // Il foglio non salta sotto il dito: parte sempre dal bordo e raggiunge la
+  // posizione del dito con un avvicinamento morbido (esponenziale, indipendente
+  // dal frame rate). drag.tx/drag.tl sono il bersaglio, drag.x/lift ciò che si vede.
+  const FOLLOW_TAU = 90;
+  let followRaf = 0, followT = 0;
+  const followStep = now => {
+    followRaf = 0;
+    if (!drag) return;
+    const dt = Math.min(50, followT ? now - followT : 16); followT = now;
+    const k = 1 - Math.exp(-dt / FOLLOW_TAU);
+    const ex = drag.tx - drag.x;
+    const nx = Math.abs(ex) < 0.25 ? drag.tx : drag.x + ex * k;
+    let more = nx !== drag.tx;
+    if (drag.cu) {
+      const el = drag.tl - drag.cu.lift;
+      drag.cu.lift = Math.abs(el) < 0.25 ? drag.tl : drag.cu.lift + el * k;
+      if (drag.cu.lift !== drag.tl) more = true;
+    }
+    cardSet(drag, nx);
+    if (more) followRaf = requestAnimationFrame(followStep); else followT = 0;
+  };
   const paintDrag = () => {
     dragFrame = 0;
     if (!drag || !pendingDrag) return;
     const p = pendingDrag; pendingDrag = null;
-    if (drag.cu) drag.cu.lift = p.clientY - drag.cu.startClientY;
     const w = drag.w, off = p.dx - Math.sign(p.dx) * 10;
-    cardSet(drag, drag.fwd ? clamp(Math.min(0, off), -w, 0) : clamp(Math.max(0, off) - w, -w, 0));
+    drag.tx = drag.fwd ? clamp(Math.min(0, off), -w, 0) : clamp(Math.max(0, off) - w, -w, 0);
+    if (drag.cu) drag.tl = p.clientY - drag.cu.startClientY;
+    if (!followRaf) { followT = 0; followRaf = requestAnimationFrame(followStep); }
   };
   pg.addEventListener('touchstart', e => {
     const t = e.changedTouches[0]; tx = lastX = t.clientX; ty = t.clientY; tt = lastT = Date.now(); vx = 0; swiped = false;
@@ -1804,9 +1847,10 @@ function bindReader() {
     if (!drag) {
       if (!canDrag() || Math.abs(dx) < 10 || Math.abs(dx) < Math.abs(dy) * 1.3) return;
       const fwd = dx < 0, to = R.page + (fwd ? 1 : -1);
-      if (to < 0 || to > R.pages - 1) return;           /* cambio di capitolo: gestito dal gesto semplice */
+      const edge = to < 0 || to > R.pages - 1, ns = R.spine + (fwd ? 1 : -1);   /* oltre il bordo: cambio di capitolo, con lo stesso effetto */
+      if (edge && (ns < 0 || ns > R.book.spine.length - 1)) return;
       hideBack(); clearTemp(); hideBars(); if (R.chrome) setChrome(false);
-      drag = cardBegin(R.page, to, { clientY: ty }); drag.x0 = dx; swiped = true;
+      drag = edge ? chapBegin(fwd ? 1 : -1, { clientY: ty }) : cardBegin(R.page, to, { clientY: ty }); drag.x0 = dx; drag.tx = drag.x; drag.tl = 0; followT = 0; swiped = true;
     }
     pendingDrag = { dx, clientY: t.clientY };
     if (!dragFrame) dragFrame = requestAnimationFrame(paintDrag);
@@ -1816,12 +1860,15 @@ function bindReader() {
     if (!drag) return;
     if (dragFrame) { cancelAnimationFrame(dragFrame); dragFrame = 0; paintDrag(); }
     const d = drag; drag = null; pendingDrag = null;
-    const progress = d.fwd ? -d.x / d.w : (d.x + d.w) / d.w;
+    if (followRaf) { cancelAnimationFrame(followRaf); followRaf = 0; }
+    const tx = d.tx != null ? d.tx : d.x;      /* la decisione usa dove è il dito, l'animazione parte da ciò che si vede */
+    const progress = d.fwd ? -tx / d.w : (tx + d.w) / d.w;
     const flick = d.fwd ? vx < -0.35 : vx > 0.35, back = d.fwd ? vx > 0.35 : vx < -0.35;
     const commit = !cancel && !back && (progress > 0.28 || flick) ;
     const target = commit ? (d.fwd ? -d.w : 0) : (d.fwd ? 0 : -d.w);
     const dur = clamp(Math.abs(target - d.x) / d.w * 380 + 120, 140, 380);
-    cardAnimate(d, target, dur, commit, () => { if (commit) setPage(d.to, { instant: true }); });
+    const run = () => cardAnimate(d, target, dur, commit, () => { if (commit && !d.chap) setPage(d.to, { instant: true }); });
+    if (d.chap) d.chap.ready.then(run); else run();   /* capitolo: si anima solo a caricamento finito */
   };
   pg.addEventListener('touchend', e => {
     if (drag) { endDrag(false); return; }

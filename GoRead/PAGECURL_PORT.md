@@ -42,3 +42,11 @@ In `cardBegin` la pagina di destinazione viene mostrata sotto il foglio in entra
 ### Aggiornamento cache (v8)
 
 `sw.js` passa a `goread-v19`, rivalida sempre i file con `cache: 'no-cache'` e `index.html` carica CSS e script con `?v=7`, così Safari/GitHub Pages non servono versioni vecchie di `curl.js` e `app.js`.
+
+### Cambio di capitolo con Curl (v9)
+
+L'effetto Curl (e Libro) ora vale anche al cambio di capitolo, sia con tocco/tastiera sia trascinando il dito oltre l'ultima o la prima pagina. Il foglio è la copia della pagina attuale (`chapBegin`); sotto si carica il capitolo nuovo (prima pagina andando avanti, ultima andando indietro). Se il gesto viene annullato, il capitolo di partenza viene ricaricato sotto il foglio prima di toglierlo. Nelle impostazioni la voce si chiama ora semplicemente «Curl».
+
+### Partenza morbida dal bordo (v10)
+
+Il foglio non salta più sotto il dito all'inizio del gesto: parte sempre dal bordo e raggiunge la posizione del dito con un avvicinamento esponenziale (`FOLLOW_TAU` in `app.js`, 90 ms, indipendente dal frame rate). Vale anche per il movimento verticale della piega. Al rilascio la decisione (completa/annulla) usa la posizione reale del dito, mentre l'animazione parte da ciò che si vede, quindi senza scatti.
