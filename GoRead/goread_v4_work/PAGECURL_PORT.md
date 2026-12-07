@@ -1,0 +1,31 @@
+# PageCurl di GoRead
+
+GoRead mantiene la propria architettura HTML/CSS/JavaScript e la paginazione EPUB. Il motore `js/curl.js` ora usa una piega DOM guidata dal punto di presa, ispirata alla geometria e al modello d'interazione di [Grabfold](https://github.com/javocsoft/grabfold).
+
+## Cosa cambia
+
+- La presa registra l'altezza reale del dito sul bordo libero della pagina.
+- La linea di piega è calcolata come bisettrice perpendicolare tra il punto iniziale e quello raggiunto dalla mano.
+- Il movimento verticale del dito inclina la piega, così trascinare l'angolo superiore o inferiore produce una piega diversa.
+- Il foglio resta vincolato al dorso; la parte ripiegata mostra una copia DOM della pagina rivelata.
+- Ombra proiettata e fascia di luce/ombra sulla piega seguono la geometria.
+- Il testo resta HTML nitido, selezionabile nella pagina ferma e non viene rasterizzato in canvas.
+- Il motore si integra con le gesture e l'animazione di rilascio già presenti in GoRead.
+
+## Scelta del renderer
+
+Grabfold documenta un renderer DOM per pagine HTML e un renderer WebGL cilindrico per pagine rappresentate da immagini. GoRead usa il primo: per un lettore EPUB con testo HTML vivo è la scelta che preserva meglio nitidezza, accessibilità e contenuto DOM. La piega è formata da due facce piane con clipping geometrico e shading, non da una mesh cilindrica 3D.
+
+## Attribuzione e licenza
+
+La geometria e il modello d'interazione sono un adattamento del progetto [Grabfold](https://github.com/javocsoft/grabfold), MIT © 2026 JavocSoft. Il bundle Grabfold non viene importato: GoRead mantiene la propria paginazione, le proprie gesture e il proprio renderer. L'avviso MIT è incluso in `GRABFOLD-LICENSE.txt`.
+
+
+## Aggiornamento fluidità e gesto diagonale
+
+La limitazione che attenuava lo spostamento verticale della mano è stata rimossa: il punto di presa segue ora direttamente la coordinata verticale del dito, anche quando si trascina l'angolo dall'alto verso il basso in diagonale. Al rilascio, lo spostamento verticale residuo rientra gradualmente durante l'animazione di completamento/annullamento, evitando il salto alla fine del gesto. Gli eventi touch sono inoltre accorpati a un aggiornamento per frame tramite `requestAnimationFrame`.
+
+
+### Foglio completo e sfoglio bidirezionale
+
+L'effetto Curl applica ora la piega all'intero foglio del lettore: testata del capitolo, testo, indicatore del tempo residuo e segnalibro viaggiano insieme. La pagina sorgente è sempre `from`, anche nello sfoglio all'indietro; la pagina di destinazione resta sotto al foglio. Gli overlay sono contenuti nei limiti del lettore per mantenere il foglio vincolato alla sua area.

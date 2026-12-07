@@ -125,7 +125,7 @@
     // The reverse face belongs to the sheet being turned, not to the
     // destination page underneath. Otherwise the destination text appears
     // on the moving flap as soon as the gesture starts (page inversion).
-    const backPage = st.fwd ? st.from : st.to;
+    const backPage = st.from;
     const stride = options && Number.isFinite(options.stride) ? options.stride : width;
 
     // The existing page remains the resting face. The reverse face is a
@@ -135,7 +135,7 @@
     Object.assign(flapRoot.style, {
       position: 'absolute', left: `${pageLeft}px`, top: `${pageTop}px`,
       width: `${width}px`, height: `${height}px`, zIndex: '6',
-      pointerEvents: 'none', overflow: 'visible', transformOrigin: '0 0',
+      pointerEvents: 'none', overflow: 'hidden', transformOrigin: '0 0',
       willChange: 'transform'
     });
     const reverse = body.cloneNode(true);

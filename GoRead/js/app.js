@@ -995,16 +995,19 @@ function cardBegin(from, to, gesture) {
   const card = mk('pcard'), dim = mk('pc-dim'), rh = mk('pc-rh'), body = mk('pc-pg');
   rh.textContent = $('#runHead').textContent;
   const ft = footClone();
-  const cardPg = fwd ? from : to, underPg = fwd ? to : from;
-  const rb = bmOnPage(cardPg) ? mk('pc-rb') : null;      /* il segnalibro viaggia con la pagina a cui appartiene */
+  // Il foglio comprende TUTTA l'interfaccia stampata: testata, area di lettura,
+  // piè di pagina e segnalibro. In questo modo anche titolo e minutaggio
+  // restano solidali al foglio durante la piega.
+  Object.assign(body.style, { left: '0px', top: '0px', width: rd.clientWidth + 'px', height: rd.clientHeight + 'px', overflow: 'visible' });
+  const cardPg = from, underPg = to; // in entrambi i versi il foglio che si muove è la pagina di partenza
+  const rb = bmOnPage(cardPg) ? mk('pc-rb') : null;
   setRibbon(!!bmOnPage(underPg), false);
-  $('#footer').style.zIndex = 2;   /* il testo nuovo sta sotto il foglio, non sopra */
-  placeBody(body, rd, pg);
+  $('#footer').style.zIndex = 2;
   const c = flow.cloneNode(true);
   c.removeAttribute('id'); c.className = 'flow-snap ' + flow.className;
-  const cs = getComputedStyle(flow);   /* Safari su iPhone non sempre eredita --rsize nella copia: si fissano i valori */
-  Object.assign(c.style, { transition: 'none', opacity: 1, transform: `translate3d(${-(fwd ? from : to) * (R.VW + R.G)}px,0,0)`, fontSize: cs.fontSize, lineHeight: cs.lineHeight, fontFamily: cs.fontFamily });
-  body.appendChild(c); card.append(rh, body); if (ft) card.append(ft); if (rb) card.append(rb);
+  const cs = getComputedStyle(flow), rr = rd.getBoundingClientRect(), pr = pg.getBoundingClientRect();
+  Object.assign(c.style, { position: 'absolute', left: (pr.left - rr.left) + 'px', top: (pr.top - rr.top) + 'px', transition: 'none', opacity: 1, transform: `translate3d(${-from * (R.VW + R.G)}px,0,0)`, fontSize: cs.fontSize, lineHeight: cs.lineHeight, fontFamily: cs.fontFamily });
+  body.appendChild(rh); body.appendChild(c); if (ft) body.appendChild(ft); if (rb) body.appendChild(rb); card.append(body);
   const w = rd.clientWidth;
   rd.append(dim, card);
   if (fwd) flowTo(to);               /* sotto compare già la pagina nuova */

@@ -24,3 +24,8 @@ La geometria e il modello d'interazione sono un adattamento del progetto [Grabfo
 ## Aggiornamento fluidità e gesto diagonale
 
 La limitazione che attenuava lo spostamento verticale della mano è stata rimossa: il punto di presa segue ora direttamente la coordinata verticale del dito, anche quando si trascina l'angolo dall'alto verso il basso in diagonale. Al rilascio, lo spostamento verticale residuo rientra gradualmente durante l'animazione di completamento/annullamento, evitando il salto alla fine del gesto. Gli eventi touch sono inoltre accorpati a un aggiornamento per frame tramite `requestAnimationFrame`.
+
+
+### Foglio completo e sfoglio bidirezionale
+
+L'effetto Curl applica ora la piega all'intero foglio del lettore: testata del capitolo, testo, indicatore del tempo residuo e segnalibro viaggiano insieme. La pagina sorgente è sempre `from`, anche nello sfoglio all'indietro; la pagina di destinazione resta sotto al foglio. Gli overlay sono contenuti nei limiti del lettore per mantenere il foglio vincolato alla sua area.

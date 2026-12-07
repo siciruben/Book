@@ -61,3 +61,8 @@ MIT, vedi [LICENSE](LICENSE). JSZip è distribuito con la propria licenza.
 ## Page curl
 
 The `curl` reader transition uses a DOM fold adapted from Grabfold's pointer-driven geometry. The crease follows the initial grab height and the vertical movement of the finger; the back face previews the page being revealed. Text remains DOM-rendered. See [PAGECURL_PORT.md](PAGECURL_PORT.md) and [GRABFOLD-LICENSE.txt](GRABFOLD-LICENSE.txt) for implementation notes and attribution.
+
+
+### Foglio completo e sfoglio bidirezionale
+
+L'effetto Curl applica ora la piega all'intero foglio del lettore: testata del capitolo, testo, indicatore del tempo residuo e segnalibro viaggiano insieme. La pagina sorgente è sempre `from`, anche nello sfoglio all'indietro; la pagina di destinazione resta sotto al foglio. Gli overlay sono contenuti nei limiti del lettore per mantenere il foglio vincolato alla sua area.
