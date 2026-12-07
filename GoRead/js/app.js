@@ -38,6 +38,8 @@ const FONTS = [
   { id: 'lora', n: 'Lora', css: "'Lora',Georgia,serif" },
   { id: 'plex', n: 'Plex', css: "'IBM Plex Serif',Georgia,serif" },
   { id: 'instrument', n: 'Instrument', css: "'Instrument Serif',Georgia,serif" },
+  { id: 'garamond', n: 'Garamond', css: "'Garamond','EB Garamond',Georgia,serif" },
+  { id: 'mark', n: 'Mark', css: "'Mark',system-ui,-apple-system,sans-serif" },
   { id: 'literata', n: 'Literata', css: "'Literata',Georgia,serif" },
   { id: 'atkinson', n: 'Atkinson', css: "'Atkinson Hyperlegible',system-ui,sans-serif" },
   { id: 'sistema', n: 'Sistema', css: "system-ui,-apple-system,'Segoe UI',sans-serif" }
@@ -985,7 +987,8 @@ function cardBegin(from, to) {
   Object.assign(body.style, { left: pg.offsetLeft + 'px', top: pg.offsetTop + 'px', width: pg.offsetWidth + 'px', height: pg.offsetHeight + 'px' });
   const c = flow.cloneNode(true);
   c.removeAttribute('id'); c.className = 'flow-snap ' + flow.className;
-  Object.assign(c.style, { transition: 'none', opacity: 1, transform: `translate3d(${-(fwd ? from : to) * (R.VW + R.G)}px,0,0)` });
+  const cs = getComputedStyle(flow);   /* Safari su iPhone non sempre eredita --rsize nella copia: si fissano i valori */
+  Object.assign(c.style, { transition: 'none', opacity: 1, transform: `translate3d(${-(fwd ? from : to) * (R.VW + R.G)}px,0,0)`, fontSize: cs.fontSize, lineHeight: cs.lineHeight, fontFamily: cs.fontFamily });
   body.appendChild(c); card.append(rh, body);
   const w = rd.clientWidth;
   rd.append(dim, card);
@@ -1027,11 +1030,21 @@ function turnFx(from, to) {
   const st = cardBegin(from, to);
   cardAnimate(st, st.fwd ? -st.w : 0, 420, true);
 }
-function fadeFx(to) {
-  const flow = $('#flow');
-  flow.style.transition = 'none'; flow.style.transform = `translate3d(${-to * (R.VW + R.G)}px,0,0)`; flow.style.opacity = 0; void flow.offsetWidth;
-  const a = flow.animate({ opacity: [0, 1] }, { duration: 260, easing: 'ease-out' });
-  const end = () => { try { a.cancel(); } catch (e) { /* ok */ } flow.style.opacity = 1; flow.style.transition = ''; };
+/* Dissolvenza incrociata: la pagina nuova è già sotto, la copia della vecchia svanisce sopra (nessun lampo di vuoto) */
+function fadeFx(from, to) {
+  const rd = $('#reader'), pg = $('#page'), flow = $('#flow');
+  const ov = mk('pcard'), rh = mk('pc-rh'), body = mk('pc-pg');
+  ov.style.borderRadius = '0'; ov.style.boxShadow = 'none';
+  rh.textContent = $('#runHead').textContent;
+  Object.assign(body.style, { left: pg.offsetLeft + 'px', top: pg.offsetTop + 'px', width: pg.offsetWidth + 'px', height: pg.offsetHeight + 'px' });
+  const c = flow.cloneNode(true), cs = getComputedStyle(flow);
+  c.removeAttribute('id'); c.className = 'flow-snap ' + flow.className;
+  Object.assign(c.style, { transition: 'none', opacity: 1, transform: `translate3d(${-from * (R.VW + R.G)}px,0,0)`, fontSize: cs.fontSize, lineHeight: cs.lineHeight, fontFamily: cs.fontFamily });
+  body.appendChild(c); ov.append(rh, body);
+  flowTo(to);
+  rd.append(ov);
+  const a = ov.animate({ opacity: [1, 0] }, { duration: 280, easing: 'ease-in-out', fill: 'forwards' });
+  const end = () => { try { a.cancel(); } catch (e) { /* ok */ } ov.remove(); };
   R.fx = end; a.onfinish = () => { if (R.fx === end) R.fx = null; end(); };
 }
 function setPage(p, o) {
@@ -1042,7 +1055,7 @@ function setPage(p, o) {
   const flow = $('#flow'), t = `translate3d(${-p * (R.VW + R.G)}px,0,0)`;
   const fx = !o.instant && !o.quiet && S.mode === 'paged' && Math.abs(p - prevP) === 1 && !reduceMotion();
   if (fx && S.turn === 'sfoglia') turnFx(prevP, p);
-  else if (fx && S.turn === 'dissolvi') fadeFx(p);
+  else if (fx && S.turn === 'dissolvi') fadeFx(prevP, p);
   else if (o.instant || (fx && S.turn === 'nessuno') || (!o.quiet && S.turn === 'nessuno' && S.mode === 'paged')) { flow.style.transition = 'none'; flow.style.transform = t; void flow.offsetWidth; flow.style.transition = ''; }
   else flow.style.transform = t;
   if (!o.quiet) onPos('turn');

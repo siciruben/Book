@@ -1,3 +1,9 @@
+/* font locali */
+@font-face{font-family:'Mark';font-style:normal;font-weight:400;font-display:swap;src:url(../fonts/Mark-Regular.ttf) format('truetype')}
+@font-face{font-family:'Mark';font-style:italic;font-weight:400;font-display:swap;src:url(../fonts/Mark-Italic.ttf) format('truetype')}
+@font-face{font-family:'Garamond';font-style:normal;font-weight:400;font-display:swap;src:url(../fonts/Garamond-Regular.ttf) format('truetype')}
+@font-face{font-family:'Garamond';font-style:italic;font-weight:400;font-display:swap;src:url(../fonts/Garamond-Italic.ttf) format('truetype')}
+
 /* GoRead · Direzione A «Editoriale»: carta calda, titoli serif in corsivo, copertine come oggetti sullo scaffale. */
 :root{
   --bg:#f6f0e4;--surface:#fcf9f2;--surface2:#ebe2cf;--ink:#1f1a15;--muted:#85796a;--line:#e3d9c4;
@@ -469,3 +475,5 @@ input,textarea,select{font-size:16px;-webkit-user-select:text;user-select:text}
 .bar.bottom .track{margin:0 -2px}
 .sortrow .tools .chip{margin-right:2px}
 #shelfChips:empty{display:none}
+
+#flow,.flow-snap{-webkit-text-size-adjust:none;text-size-adjust:none}
