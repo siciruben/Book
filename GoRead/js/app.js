@@ -16,7 +16,10 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   const probe = document.createElement('div');
   probe.style.cssText = 'position:absolute;top:0;left:0;width:0;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none';
   document.body.appendChild(probe);
+  const typing = () => { const a = document.activeElement; return !!a && (a.tagName === 'TEXTAREA' || (a.tagName === 'INPUT' && /^(text|search|number)$/.test(a.type))); };
+  addEventListener('focusout', () => setTimeout(() => { if (!typing()) scrollTo(0, 0); }, 100));
   const apply = () => {
+    if (typing()) return;
     const portrait = innerHeight >= innerWidth;
     const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
     const deficit = full - innerHeight;
@@ -927,7 +930,7 @@ async function openReader(id, at) {
   }
   R.rec = rec; rec.opened = Date.now();
   { const k = dayKey(); S.sess[k] = (S.sess[k] || 0) + 1; saveS(); }
-  R.lastG = null; R.skip = true; R.back = null; R.searchQ = ''; R.stok++; R.rw = rd.clientWidth; R.rh = rd.clientHeight;
+  R.lastG = null; R.skip = true; R.back = null; R.searchQ = ''; R.searchHtml = ''; R.searchRes = []; $('#dBody').textContent = ''; R.stok++; R.rw = rd.clientWidth; R.rh = rd.clientHeight;
   applyPrefs(); buildTicks();
   $('#rTitle').textContent = rec.title;
   setChrome(true);
@@ -972,8 +975,8 @@ async function waitImages(root) {
   await Promise.race([Promise.all(imgs.map(i => new Promise(r => { i.onload = i.onerror = r; }))), sleep(2500)]);
 }
 async function go(spine, target) {
-  R.busy = true;
-  try { await renderChapter(spine, target); } finally { R.busy = false; }
+  R.loading = (R.loading || 0) + 1; R.busy = true;
+  try { await renderChapter(spine, target); } finally { R.busy = --R.loading > 0; }
 }
 async function renderChapter(spine, target) {
   const tok = ++R.token;
@@ -995,6 +998,7 @@ async function renderChapter(spine, target) {
   await layout(target || {});
 }
 async function layout(target) {
+  const tok = R.token;
   const rd = $('#reader'), pg = $('#page'), flow = $('#flow');
   const mxs = [10, 20, 34, 56];
   let mx = mxs[S.margin] || 20;
@@ -1017,6 +1021,7 @@ async function layout(target) {
     Object.assign(flow.style, { height: VH + 'px', width: VW + 'px', columnCount: cols, columnGap: G + 'px', columnFill: 'auto' });
     flow.style.transition = 'none'; flow.style.transform = 'none';
     await raf();
+    if (tok !== R.token) return;      /* nel frattempo è stato chiesto un altro capitolo */
     R.ncols = Math.max(1, Math.round((flow.scrollWidth + G) / (R.W + G)));
     R.pages = Math.ceil(R.ncols / cols);
     R.starts = computeColStarts();
@@ -1119,8 +1124,9 @@ function cardBegin(from, to, gesture, opts) {
   $('#footer').style.zIndex = 2;
   const c = flow.cloneNode(true);
   c.removeAttribute('id'); c.className = 'flow-snap ' + flow.className;
-  const cs = getComputedStyle(flow), rr = rd.getBoundingClientRect(), pr = pg.getBoundingClientRect();
-  Object.assign(c.style, { position: 'absolute', left: (pr.left - rr.left) + 'px', top: (pr.top - rr.top) + 'px', transition: 'none', opacity: 1, transform: `translate3d(${-from * (R.VW + R.G)}px,0,0)`, fontSize: cs.fontSize, lineHeight: cs.lineHeight, fontFamily: cs.fontFamily });
+  const rr = rd.getBoundingClientRect(), pr = pg.getBoundingClientRect();
+  Object.assign(c.style, { position: 'absolute', left: (pr.left - rr.left) + 'px', top: (pr.top - rr.top) + 'px', transition: 'none', opacity: 1, transform: `translate3d(${-from * (R.VW + R.G)}px,0,0)` });
+  c.style.setProperty('--ph', pg.style.getPropertyValue('--ph'));
   body.appendChild(rh); body.appendChild(c); if (ft) body.appendChild(ft); if (rb) body.appendChild(rb); card.append(body);
   const w = rd.clientWidth;
   rd.classList.add('turning');       /* barre e piè di pagina scorrono via SOTTO il foglio, senza animazioni che lo coprano */
@@ -1232,9 +1238,10 @@ function fadeFx(from, to) {
   setRibbon(!!bmOnPage(to), false);
   $('#footer').style.zIndex = 2;
   placeBody(body, rd, pg);
-  const c = flow.cloneNode(true), cs = getComputedStyle(flow);
+  const c = flow.cloneNode(true);
+  c.style.setProperty('--ph', pg.style.getPropertyValue('--ph'));
   c.removeAttribute('id'); c.className = 'flow-snap ' + flow.className;
-  Object.assign(c.style, { transition: 'none', opacity: 1, transform: `translate3d(${-from * (R.VW + R.G)}px,0,0)`, fontSize: cs.fontSize, lineHeight: cs.lineHeight, fontFamily: cs.fontFamily });
+  Object.assign(c.style, { transition: 'none', opacity: 1, transform: `translate3d(${-from * (R.VW + R.G)}px,0,0)` });
   body.appendChild(c); ov.append(rh, body); if (ft) ov.append(ft); if (rb) ov.append(rb);
   flowTo(to);
   rd.append(ov);
@@ -1322,7 +1329,7 @@ const plur = (n, one, many) => `${nf(n)} ${n === 1 ? one : many}`;
    con la media delle colonne per carattere dei capitoli già noti: il numero cambia solo quando arriva una misura, mai a ogni giro pagina. */
 function pcKey() {
   const f = $('#flow'), cs = getComputedStyle(f);
-  return [R.VW, R.VH, R.cols, Math.round(R.G), cs.fontSize, cs.lineHeight, cs.fontFamily, f.className.replace(/\bpaged\b/, '').trim(), S.publisher ? 1 : 0].join('|');
+  return [R.VW, R.VH, R.cols, Math.round(R.G), cs.fontSize, cs.lineHeight, cs.fontFamily, f.className.replace(/\bpaged\b/, '').trim(), S.publisher ? 1 : 0, 'm2'].join('|');
 }
 function pcRatio() {
   const r = R.rec, n = R.pc.n; let c = 0, k = 0;
@@ -1345,10 +1352,10 @@ function pageInfo() {
   return { cur: Math.min(total, before + R.page * R.cols + 1), total, leftCh, leftBook: leftCh + after };
 }
 async function pcMeasure(i, host) {
-  const f = $('#flow'), cs = getComputedStyle(f), ch = await R.book.chapter(i);
+  const f = $('#flow'), ch = await R.book.chapter(i);
   const m = document.createElement('div');
   m.className = 'flow-snap ' + f.className;
-  Object.assign(m.style, { position: 'absolute', left: '0', top: '0', transition: 'none', opacity: 1, transform: 'none', height: R.VH + 'px', width: R.VW + 'px', columnCount: R.cols, columnGap: R.G + 'px', columnFill: 'auto', fontSize: cs.fontSize, lineHeight: cs.lineHeight, fontFamily: cs.fontFamily });
+  Object.assign(m.style, { position: 'absolute', left: '0', top: '0', transition: 'none', opacity: 1, transform: 'none', height: R.VH + 'px', width: R.VW + 'px', columnCount: R.cols, columnGap: R.G + 'px', columnFill: 'auto' });
   m.append(...ch.root.cloneNode(true).childNodes);
   host.append(m);
   m.querySelectorAll('p').forEach(p => { const a = getComputedStyle(p).textAlign; if (a === 'center' || a === 'right' || a === 'end') p.style.textIndent = '0'; });
@@ -1499,8 +1506,8 @@ async function goPos(spine, off, opts) {
   opts = opts || {};
   if (!opts.noBack) pushBack();
   R.skip = true; hideBars(); clearTemp();
-  if (spine === R.spine && R.ch) {
-    if (S.mode === 'paged') setPage(pageOfOff(off)); else { scrollToOff(off); onPos('jump'); }
+  if (spine === R.spine && R.ch && !R.busy) {
+    if (S.mode === 'paged') setPage(pageOfOff(off), { instant: true }); else { scrollToOff(off); onPos('jump'); }
   } else await go(spine, { off, cause: 'jump' });
 }
 function spineAtG(G) {
@@ -1657,7 +1664,9 @@ function openDrawer(tab) {
   renderDrawer();
   if (tab === 'search') setTimeout(() => { const i = $('#srIn'); if (i) { i.focus(); i.select(); } }, 260);
 }
-function closeDrawer() { $('#reader').classList.remove('drawer-on'); $('#scrim').hidden = true; }
+function closeDrawer() {
+  const a = document.activeElement; if (a && a.closest && a.closest('#drawer')) a.blur();   /* chiude anche la tastiera */
+  $('#reader').classList.remove('drawer-on'); $('#scrim').hidden = true; }
 function tocLabelAt(spine, off) {
   const g = R.rec.cum[spine] + off; let k = -1;
   R.rec.toc.forEach((t, i) => { if (t.g <= g + 2) k = i; });
@@ -1708,8 +1717,10 @@ async function runSearch(q) {
 }
 async function jumpToResult(x) {
   if (innerWidth < 900) closeDrawer();
+  if (document.activeElement) document.activeElement.blur();
   await goPos(x.spine, x.off);
   await sleep(60);
+  if (R.spine !== x.spine) return;
   clearTemp();
   wrapRange($('#flow'), x.off, x.off + x.len, 'sm', { 'data-sm': '1' });
 }
@@ -1763,7 +1774,7 @@ function relayoutSoon(restyle) {
   clearTimeout(rlT);
   rlT = setTimeout(async () => {
     if (!R.ch) return;
-    if (R.fx || R.drag) { relayoutSoon(restyle); return; }   /* mai durante una piega: il foglio ha le misure di prima */
+    if (R.fx || R.drag || R.busy) { relayoutSoon(restyle); return; }   /* mai durante una piega: il foglio ha le misure di prima */
     const off = R.off; R.skip = true;
     if (restyle) { let st = $('#bookcss'); if (st) st.textContent = S.publisher ? R.ch.css : ''; }
     await layout({ off, cause: 'layout' });
@@ -1942,11 +1953,15 @@ function bindReader() {
   sc.addEventListener('pointerdown', () => { lastV = +sc.value; });
   sc.addEventListener('change', () => { lastV = null; });
   sc.addEventListener('input', () => { R.dragging = true; sc.style.setProperty('--p', (sc.value / 10) + '%'); showTip(); });
-  sc.addEventListener('change', async () => {
-    R.dragging = false; tip.hidden = true;
+  const release = async () => {
+    if (!R.dragging || !R.rec) return;
+    R.dragging = false; tip.hidden = true; lastV = null;
     const t = spineAtG(sc.value / 1000 * R.rec.totalChars);
     await goPos(t.spine, t.off);
-  });
+  };
+  sc.addEventListener('change', release);
+  /* iPhone a volte non manda «change» quando si alza il dito: il rilascio va ascoltato direttamente */
+  ['pointerup', 'touchend', 'touchcancel'].forEach(ev => sc.addEventListener(ev, () => setTimeout(release, 80), { passive: true }));
 
   /* pagina */
   pg.addEventListener('click', e => {
