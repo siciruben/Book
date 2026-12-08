@@ -930,7 +930,7 @@ async function openReader(id, at) {
   }
   R.rec = rec; rec.opened = Date.now();
   { const k = dayKey(); S.sess[k] = (S.sess[k] || 0) + 1; saveS(); }
-  R.lastG = null; R.skip = true; R.back = null; R.searchQ = ''; R.searchHtml = ''; R.searchRes = []; $('#dBody').textContent = ''; R.stok++; R.rw = rd.clientWidth; R.rh = rd.clientHeight;
+  R.lastG = null; R.wpm = S.wpm; R.skip = true; R.back = null; R.searchQ = ''; R.searchHtml = ''; R.searchRes = []; $('#dBody').textContent = ''; R.stok++; R.rw = rd.clientWidth; R.rh = rd.clientHeight;
   applyPrefs(); buildTicks();
   $('#rTitle').textContent = rec.title;
   setChrome(true);
@@ -1125,7 +1125,7 @@ function cardBegin(from, to, gesture, opts) {
   const c = flow.cloneNode(true);
   c.removeAttribute('id'); c.className = 'flow-snap ' + flow.className;
   const rr = rd.getBoundingClientRect(), pr = pg.getBoundingClientRect();
-  Object.assign(c.style, { position: 'absolute', left: (pr.left - rr.left) + 'px', top: (pr.top - rr.top) + 'px', transition: 'none', opacity: 1, transform: `translate3d(${-from * (R.VW + R.G)}px,0,0)` });
+  Object.assign(c.style, { position: 'absolute', left: (pr.left - rr.left) + 'px', top: (pr.top - rr.top) + 'px', transition: 'none', opacity: 1, willChange: 'auto', transform: `translateX(${-from * (R.VW + R.G)}px)` });
   c.style.setProperty('--ph', pg.style.getPropertyValue('--ph'));
   body.appendChild(rh); body.appendChild(c); if (ft) body.appendChild(ft); if (rb) body.appendChild(rb); card.append(body);
   const w = rd.clientWidth;
@@ -1241,7 +1241,7 @@ function fadeFx(from, to) {
   const c = flow.cloneNode(true);
   c.style.setProperty('--ph', pg.style.getPropertyValue('--ph'));
   c.removeAttribute('id'); c.className = 'flow-snap ' + flow.className;
-  Object.assign(c.style, { transition: 'none', opacity: 1, transform: `translate3d(${-from * (R.VW + R.G)}px,0,0)` });
+  Object.assign(c.style, { transition: 'none', opacity: 1, willChange: 'auto', transform: `translateX(${-from * (R.VW + R.G)}px)` });
   body.appendChild(c); ov.append(rh, body); if (ft) ov.append(ft); if (rb) ov.append(rb);
   flowTo(to);
   rd.append(ov);
@@ -1321,7 +1321,8 @@ function wordsBetween(a, b) {
   }
   return w;
 }
-const minutesBetween = (a, b) => wordsBetween(a, b) / S.wpm;
+/* R.wpm è la velocità fissata all'apertura del libro: S.wpm continua a imparare, ma il tempo mostrato non risale mentre si va avanti */
+const minutesBetween = (a, b) => wordsBetween(a, b) / (R.wpm || S.wpm);
 const plur = (n, one, many) => `${nf(n)} ${n === 1 ? one : many}`;
 /* ---- conteggio pagine esatto ----
    Il capitolo aperto è misurato davvero (R.ncols). Gli altri capitoli vengono impaginati in sottofondo, fuori schermo, con le stesse impostazioni
@@ -1417,17 +1418,18 @@ function onPos(cause) {
   const G = r.cum[R.spine] + off;
   R.Gpos = G;
   const now = performance.now();
-  if (cause === 'turn' && !R.skip && R.lastG != null && S.wpmAuto && !document.hidden) {
+  if (R.skip || R.lastG == null) R.maxG = G;
+  if (cause === 'turn' && !R.skip && R.lastG != null && R.lastG >= R.maxG - 2 && S.wpmAuto && !document.hidden) {
     const dc = G - R.lastG, dt = (now - R.lastT) / 1000;
     if (dc > 0 && dc < 6000 && dt >= 1.5 && dt <= 200) {
       const wpm = dc * (r.totalWords / Math.max(1, r.totalChars)) / dt * 60;
       if (wpm >= 60 && wpm <= 900) {
-        const a = S.wpmN < 5 ? 0.3 : 0.12;
-        S.wpm = Math.round(S.wpm * (1 - a) + wpm * a); S.wpmN++; saveS();
+        const a = S.wpmN < 8 ? 0.2 : 0.06;
+        S.wpm = Math.round(S.wpm * (1 - a) + clamp(wpm, S.wpm * 0.6, S.wpm * 1.6) * a); S.wpmN++; saveS();
       }
     }
   }
-  R.lastG = G; R.lastT = now; R.skip = false;
+  R.lastG = G; R.maxG = Math.max(R.maxG, G); R.lastT = now; R.skip = false;
   r.pos = { spine: R.spine, off }; r.progress = clamp(G / Math.max(1, r.totalChars), 0, 1);
   R.lastAct = Date.now();
   updateChrome(); queueSave();
@@ -1787,7 +1789,7 @@ function speedSheet() {
   <label class="chk"><input type="checkbox" id="spAuto" ${S.wpmAuto ? 'checked' : ''}><span>Calcola da sola mentre leggo</span></label>
   <div class="rng"><label><span>Velocità</span><span id="spv2">${S.wpm} parole/min</span></label><input type="range" id="spR" min="100" max="700" step="10" value="${S.wpm}"></div>
   <button class="btn" id="spReset">Riporta alla stima iniziale</button>`);
-  const upd = () => { $('#spv', s).textContent = S.wpm; $('#spv2', s).textContent = S.wpm + ' parole/min'; $('#spR', s).value = S.wpm; saveS(); updateChrome(); };
+  const upd = () => { $('#spv', s).textContent = S.wpm; $('#spv2', s).textContent = S.wpm + ' parole/min'; $('#spR', s).value = S.wpm; saveS(); R.wpm = S.wpm; updateChrome(); };
   $('#spAuto', s).onchange = e => { S.wpmAuto = e.target.checked; saveS(); };
   $('#spR', s).oninput = e => { S.wpm = +e.target.value; S.wpmAuto = false; $('#spAuto', s).checked = false; upd(); };
   $('#spReset', s).onclick = () => { S.wpm = DEF.wpm; S.wpmN = 0; S.wpmAuto = true; $('#spAuto', s).checked = true; upd(); };

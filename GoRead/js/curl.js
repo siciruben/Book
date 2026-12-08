@@ -188,7 +188,7 @@
     const reverseFlow = reverse.querySelector('.flow-snap');
     if (reverseFlow) {
       reverseFlow.style.transition = 'none';
-      reverseFlow.style.transform = `translate3d(${-backPage * stride}px,0,0)`;
+      reverseFlow.style.transform = `translateX(${-backPage * stride}px)`;
     }
     flapRoot.append(reverse);
 
