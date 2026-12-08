@@ -811,6 +811,9 @@ async function saveNow() { clearTimeout(saveT); if (R.rec) { try { await DB.put(
      quindi niente transizioni sul colore, e per cambiare la barra si sostituisce la striscia con una nuova
      che nasce già col colore finale, nello stesso istante in cui cambia la schermata.
    rt = tema di lettura; rt = null ripristina i colori dell'app. */
+/* PROVA: barra di stato trasparente (apple-mobile-web-app-status-bar-style = black-translucent in index.html).
+   Con true si torna alla striscia #sbTint (va rimesso anche lo stile «default» e il div #sbTint in index.html). */
+const SB_STRIP = false;
 function syncStatusBar(rt) {
   const bg = rt ? getComputedStyle($('#reader')).getPropertyValue('--bg').trim() : '';
   $$('meta[name="theme-color"]').forEach(m => {
@@ -821,6 +824,7 @@ function syncStatusBar(rt) {
   /* anche lo sfondo di base dell'app (quello di «Oggi») prende il colore del tema finché si legge */
   if (bg) document.documentElement.style.setProperty('--bg', bg); else document.documentElement.style.removeProperty('--bg');
   document.documentElement.style.colorScheme = rt ? getComputedStyle($('#reader')).colorScheme : '';
+  if (!SB_STRIP) return;
   /* striscia nuova con il colore finale (aggiunta prima, vecchia tolta subito dopo, nello stesso istante) */
   const old = $('#sbTint');
   const el = document.createElement('div');

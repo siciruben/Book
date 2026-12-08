@@ -1,5 +1,5 @@
 /* Service worker minimale: rende l'app disponibile offline dopo la prima visita. */
-const CACHE = 'goread-v41';
+const CACHE = 'goread-v42';
 const FONT_CACHE = 'goread-fonts'; // resta anche quando cambia la versione dell'app
 const FILES = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/epub.js', 'js/curl.js', 'js/vendor/jszip.min.js', 'manifest.webmanifest', 'fonts/Mark-Regular.ttf', 'fonts/Mark-Italic.ttf', 'fonts/Garamond-Regular.ttf', 'fonts/Garamond-Italic.ttf', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())); });
