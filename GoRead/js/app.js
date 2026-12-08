@@ -804,6 +804,7 @@ async function saveNow() { clearTimeout(saveT); if (R.rec) { try { await DB.put(
 
 /* La barra di stato (iPhone) segue il tema di lettura; rt = null ripristina i colori dell'app. */
 function syncStatusBar(rt) {
+  const prev = barColorNow();   /* il colore che c'è sotto la barra ADESSO, prima di cambiare qualsiasi cosa */
   const bg = rt ? getComputedStyle($('#reader')).getPropertyValue('--bg').trim() : '';
   $$('meta[name="theme-color"]').forEach(m => {
     if (!m.dataset.app) m.dataset.app = m.content;
@@ -813,19 +814,27 @@ function syncStatusBar(rt) {
   /* anche lo sfondo di base dell'app (quello di «Oggi») prende il colore del tema finché si legge */
   if (bg) document.documentElement.style.setProperty('--bg', bg); else document.documentElement.style.removeProperty('--bg');
   document.documentElement.style.colorScheme = rt ? getComputedStyle($('#reader')).colorScheme : '';
-  repaintStatusBar(bg);
+  repaintStatusBar(prev, bg);
 }
-/* iOS 26 nelle web app ignora theme-color e rilegge il colore solo quando in cima compare o sparisce un livello. */
+function barColorNow() {
+  const t = $('#sbTint');
+  return getComputedStyle(t && t.style.display === 'block' ? t : document.body).backgroundColor;
+}
+/* iOS 26 nelle web app ignora theme-color e rilegge il colore solo quando in cima compare o sparisce un livello.
+   La striscia nasce con il colore che c'era già sotto (continuazione dello sfondo) e poi scivola al nuovo colore:
+   così non c'è mai un salto netto tra ciò che si vede e ciò che iOS ha letto. */
 let sbTimer;
-function repaintStatusBar(bg) {
-  /* una striscia nuova al posto della vecchia, nello stesso istante: nessuna attesa rispetto al cambio di pagina */
+function repaintStatusBar(from, bg) {
   clearTimeout(sbTimer);
   const old = $('#sbTint'); if (old) old.remove();
+  const to = getComputedStyle(document.body).backgroundColor;   /* sfondo di destinazione, già applicato */
   const el = document.createElement('div');
   el.id = 'sbTint'; el.setAttribute('aria-hidden', 'true');
-  el.style.display = 'block'; el.style.backgroundColor = bg || 'var(--bg)';
+  el.style.display = 'block'; el.style.backgroundColor = from || to;
   document.body.appendChild(el);
-  if (!bg) sbTimer = setTimeout(() => el.remove(), 600);   /* fuori dalla lettura non serve */
+  void el.offsetHeight;                 /* fissa il colore di partenza prima di avviare la transizione */
+  el.style.backgroundColor = to;
+  if (!bg) sbTimer = setTimeout(() => el.remove(), 900);   /* fuori dalla lettura non serve */
 }
 /* Carica il carattere scelto prima di mostrare il testo, così non si vede quello di ripiego. */
 function loadReadingFont() {
@@ -846,6 +855,10 @@ function applyPrefs() {
   $('#warm').style.opacity = (S.warm / 100 * 0.42).toFixed(3);
 }
 /* Aspetta che il browser abbia davvero disegnato il fotogramma corrente (con rete di sicurezza se rAF non parte). */
+function fadeIn(el) {
+  el.classList.remove('fadein'); void el.offsetWidth; el.classList.add('fadein');
+  el.addEventListener('animationend', () => el.classList.remove('fadein'), { once: true });
+}
 function nextPaint() {
   return Promise.race([
     new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30)))),
@@ -860,6 +873,7 @@ async function openReader(id, at) {
   const rt0 = resolveTheme();
   rd.dataset.rt = rt0; $('#sheetHost').dataset.rt = rt0;
   $('#library').hidden = true; rd.hidden = false; $('#loader').hidden = false;
+  fadeIn(rd);
   $('#loaderTxt').textContent = 'Apro «' + rec.title + '»…';
   syncStatusBar(rt0);
   /* EPUB.load blocca il thread: senza questa pausa il fotogramma con il nuovo colore non viene mai disegnato prima */
@@ -891,7 +905,7 @@ async function closeReader() {
   clearInterval(R.tick); TTS.stop(); closeDrawer(); closeAa(); $('#notePop').hidden = true;
   hideBars();
   /* prima si cambia vista e colore, poi si salva: il salvataggio non deve far aspettare la barra */
-  $('#reader').hidden = true; $('#library').hidden = false;
+  $('#reader').hidden = true; $('#library').hidden = false; fadeIn($('#library'));
   $('#sheetHost').removeAttribute('data-rt');
   syncStatusBar(null);
   $$('#sheetHost .sheet-wrap').forEach(s => s.close());

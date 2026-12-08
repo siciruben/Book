@@ -505,4 +505,8 @@ input,textarea,select{font-size:16px;-webkit-user-select:text;user-select:text}
 
 /* iOS prende il colore della barra di stato dall'elemento fisso più in alto, al centro del bordo superiore:
    la striscia deve stare SOPRA al lettore, essere larga quanto lo schermo, opaca e alta più di 10px */
-#sbTint{display:none;position:fixed;top:0;left:0;right:0;height:11px;z-index:2147483000;pointer-events:none}
+#sbTint{display:none;position:fixed;top:0;left:0;right:0;height:max(11px,var(--sat));z-index:2147483000;pointer-events:none;transition:background-color .32s ease}
+/* il cambio schermata è una dissolvenza continua: sfondo, striscia sotto la barra e vista cambiano colore insieme */
+html,body{transition:background-color .32s ease}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+.fadein{animation:fadeIn .32s ease both}
