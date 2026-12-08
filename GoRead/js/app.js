@@ -25,28 +25,28 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   addEventListener('orientationchange', () => setTimeout(apply, 300));
   addEventListener('pageshow', apply);
 })();
-/* Feedback tattile. Android: navigator.vibrate. iPhone (Safari e web app): non esiste un'API, quindi si usa il
-   colpetto del Taptic Engine che parte quando si tocca un <input type="checkbox" switch> (iOS 17.4+):
-   un interruttore nascosto, che viene «toccato» da codice. Deve partire da un gesto dell'utente.
-   haptic('tap') = colpetto leggero · 'success' = doppio colpetto. Si spegne da Aa > Altre impostazioni. */
-const haptic = (() => {
-  let lab = null, last = 0;
-  const make = () => {
-    if (lab) return;
-    lab = document.createElement('label');
-    lab.setAttribute('aria-hidden', 'true');
-    lab.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none';
-    const inp = document.createElement('input');
-    inp.type = 'checkbox'; inp.setAttribute('switch', ''); inp.tabIndex = -1;
-    lab.appendChild(inp); document.body.appendChild(lab);
-  };
-  return kind => {
-    if (typeof S !== 'undefined' && S.haptic === false) return;
-    const now = Date.now(); if (now - last < 35) return; last = now;
-    if (navigator.vibrate) { try { navigator.vibrate(kind === 'success' ? [14, 70, 22] : 8); } catch (e) { /* ignora */ } return; }
-    try { make(); lab.click(); if (kind === 'success') setTimeout(() => { try { lab.click(); } catch (e) { /* ignora */ } }, 110); } catch (e) { /* ignora */ }
-  };
-})();
+/* Feedback tattile.
+   Android: navigator.vibrate, da codice, ovunque.
+   iPhone: non esiste un'API. Il solo colpetto possibile è quello di un <input type="checkbox" switch> (iOS 17.4+),
+   e DA iOS 26.5 parte solo se il dito tocca davvero un interruttore o la sua label: farlo «toccare» da codice
+   (label.click()) non produce più niente. Quindi sugli elementi dove si vuole il colpetto si mette sopra, trasparente,
+   una label con l'interruttore (hapLabel): il tocco dell'utente lo attiva e arriva comunque al pulsante sotto.
+   Non si possono avere colpetti mentre si trascina un dito (cursore) né a comando (timer). */
+const haptic = kind => {
+  if (typeof S !== 'undefined' && S.haptic === false) return;
+  if (navigator.vibrate) { try { navigator.vibrate(kind === 'success' ? [14, 70, 22] : 8); } catch (e) { /* ignora */ } }
+};
+const hapLabel = cond => navigator.vibrate ? '' :
+  `<label class="hap" aria-hidden="true"${cond ? ` data-cond="${cond}"` : ''}><input type="checkbox" switch tabindex="-1"></label>`;
+document.addEventListener('click', e => {
+  const t = e.target;
+  if (!t || !t.classList) return;
+  if (t.matches('.hap input')) { e.stopPropagation(); return; }   /* il pulsante sotto riceve il click una volta sola */
+  if (t.classList.contains('hap')) {
+    if (S.haptic === false) { e.preventDefault(); return; }
+    if (t.dataset.cond === 'goal') { if (R.goalHap) R.goalHap = false; else e.preventDefault(); }   /* solo se l'obiettivo è stato raggiunto */
+  }
+}, true);
 const raf = () => new Promise(r => requestAnimationFrame(() => r()));
 const cssq = s => (window.CSS && CSS.escape) ? CSS.escape(s) : String(s).replace(/["\\]/g, '\\$&');
 const nf = n => Number(n).toLocaleString('it-IT');
@@ -746,7 +746,7 @@ function statsSheet() {
 let lpT = null, lpDone = false;
 function buildTabbar() {
   const tabs = [['today', 'Oggi', I.home], ['lib', 'Libreria', I.shelf], ['search', 'Cerca', I.search], ['stats', 'Statistiche', I.stats]];
-  $('#tabbar').innerHTML = tabs.map(([k, n, i]) => `<button class="tb" data-go="${k}" aria-current="${k === curTab}">${i}<span>${n}</span></button>`).join('');
+  $('#tabbar').innerHTML = tabs.map(([k, n, i]) => `<button class="tb" data-go="${k}" aria-current="${k === curTab}">${i}<span>${n}</span>${hapLabel()}</button>`).join('');
 }
 async function newShelfDlg() {
   const n = await textDlg('Nuova raccolta', '', 'Nome della raccolta');
@@ -946,13 +946,12 @@ async function closeReader() {
   R.pcTok++; R.pc = null; R.book = null; R.ch = null; R.rec = null;
   renderLibrary();
 }
-document.addEventListener('pointerup', () => { if (R.goalHap) { R.goalHap = false; haptic('success'); } }, true);
 function tickStats() {
   if (!R.rec || document.hidden || Date.now() - R.lastAct > 120000) return;
   R.rec.readSecs = (R.rec.readSecs || 0) + 1;
   const k = dayKey(), before = S.days[k] || 0; S.days[k] = before + 1;
   if (before < S.goal * 60 && before + 1 >= S.goal * 60) {
-    /* obiettivo raggiunto: su Android subito; su iPhone il colpetto deve partire da un tocco, quindi al prossimo tocco */
+    /* obiettivo raggiunto: su Android subito; su iPhone il colpetto parte al tocco sul pulsante «indietro» del lettore */
     if (navigator.vibrate) haptic('success'); else R.goalHap = true;
   }
   if (++R.tc % 20 === 0) { saveSNow(); queueSave(); }
@@ -1850,7 +1849,7 @@ function bindReader() {
   const rd = $('#reader'), pg = $('#page');
   /* il tocco al centro mostra/nasconde la barra, ma non se serviva a fermare una piega in corso */
   const toggleChrome = () => { if (R.drag || R.fx || Date.now() < swallowClick) return; setChrome(!R.chrome); };
-  Object.entries({ bBack: I.back, bToc: I.list, bSearch: I.search, bMark: I.mark, bMore: I.more, dClose: I.x, ttsStop: I.stop, ttsPlay: I.pause }).forEach(([k, v]) => { $('#' + k).innerHTML = v; });
+  Object.entries({ bBack: I.back + hapLabel('goal'), bToc: I.list, bSearch: I.search, bMark: I.mark, bMore: I.more, dClose: I.x, ttsStop: I.stop, ttsPlay: I.pause }).forEach(([k, v]) => { $('#' + k).innerHTML = v; });
   buildBars();
   $('#bBack').onclick = closeReader;
   $('#bToc').onclick = () => openDrawer('toc');

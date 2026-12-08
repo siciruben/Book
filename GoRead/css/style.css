@@ -510,3 +510,8 @@ input,textarea,select{font-size:16px;-webkit-user-select:text;user-select:text}
 /* iOS prende il colore della barra di stato dall'elemento fisso più in alto, al centro del bordo superiore:
    la striscia deve stare SOPRA al lettore, essere larga quanto lo schermo, opaca e alta più di 10px */
 #sbTint{position:fixed;top:0;left:0;right:0;height:max(12px,var(--sat));z-index:2147483000;pointer-events:none;background:var(--bg);-webkit-backdrop-filter:none;backdrop-filter:none;transition:none}
+
+/* feedback tattile su iPhone: label trasparente con interruttore sopra al pulsante (vedi hapLabel in app.js) */
+.tb,#bBack{position:relative}
+.hap{position:absolute;inset:0;z-index:3;display:block;margin:0;opacity:0;border-radius:inherit;-webkit-tap-highlight-color:transparent}
+.hap input{position:absolute;left:50%;top:50%;margin:0;transform:translate(-50%,-50%);pointer-events:none}
