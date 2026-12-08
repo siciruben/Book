@@ -125,7 +125,7 @@ em{font-style:italic}
 .sec-h{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-top:4px}
 .sec-h h2{font:500 28px/1.1 var(--display);letter-spacing:-.012em}
 .sec-h button{border:0;background:none;color:var(--accent);font-weight:600;font-size:14px;padding:6px 0}
-.hrow{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x proximity;margin:-8px calc(-22px - var(--sar)) 0 calc(-22px - var(--sal));padding:12px calc(22px + var(--sar)) 14px calc(22px + var(--sal));scrollbar-width:none}
+.hrow{display:flex;gap:16px;overflow-x:auto;scroll-snap-type:x proximity;margin:-8px calc(-22px - var(--sar)) 0 calc(-22px - var(--sal));padding:12px calc(22px + var(--sar)) 14px calc(22px + var(--sal));scroll-padding-inline:calc(22px + var(--sal)) calc(22px + var(--sar));scrollbar-width:none}
 .hrow::-webkit-scrollbar{display:none}
 .mini{flex:none;width:112px;scroll-snap-align:start;display:flex;flex-direction:column;gap:9px;cursor:pointer;border-radius:8px}
 .mini .t{font:500 15px/1.15 var(--display);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}

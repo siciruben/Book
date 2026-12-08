@@ -848,8 +848,13 @@ function applyPrefs() {
 async function openReader(id, at) {
   const rec = books.find(b => b.id === id); if (!rec) return;
   const rd = $('#reader');
+  /* Il tema di lettura e la barra di stato vanno applicati SUBITO, nello stesso fotogramma in cui si cambia vista:
+     prima si aspettava che il file fosse letto e l'EPUB aperto, e la barra cambiava colore in ritardo. */
+  const rt0 = resolveTheme();
+  rd.dataset.rt = rt0; $('#sheetHost').dataset.rt = rt0;
   $('#library').hidden = true; rd.hidden = false; $('#loader').hidden = false;
   $('#loaderTxt').textContent = 'Apro «' + rec.title + '»…';
+  syncStatusBar(rt0);
   try {
     const buf = await DB.file(id);
     if (!buf) throw new Error('il file del libro non è più disponibile');
