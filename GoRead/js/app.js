@@ -845,6 +845,13 @@ function applyPrefs() {
   $('#dim').style.opacity = ((100 - S.bright) / 100 * 0.8).toFixed(3);
   $('#warm').style.opacity = (S.warm / 100 * 0.42).toFixed(3);
 }
+/* Aspetta che il browser abbia davvero disegnato il fotogramma corrente (con rete di sicurezza se rAF non parte). */
+function nextPaint() {
+  return Promise.race([
+    new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30)))),
+    sleep(250)
+  ]);
+}
 async function openReader(id, at) {
   const rec = books.find(b => b.id === id); if (!rec) return;
   const rd = $('#reader');
@@ -855,6 +862,8 @@ async function openReader(id, at) {
   $('#library').hidden = true; rd.hidden = false; $('#loader').hidden = false;
   $('#loaderTxt').textContent = 'Apro «' + rec.title + '»…';
   syncStatusBar(rt0);
+  /* EPUB.load blocca il thread: senza questa pausa il fotogramma con il nuovo colore non viene mai disegnato prima */
+  await nextPaint();
   try {
     const buf = await DB.file(id);
     if (!buf) throw new Error('il file del libro non è più disponibile');
@@ -881,13 +890,15 @@ async function openReader(id, at) {
 async function closeReader() {
   clearInterval(R.tick); TTS.stop(); closeDrawer(); closeAa(); $('#notePop').hidden = true;
   hideBars();
-  await saveNow(); saveSNow();
-  if (R.book) R.book.dispose();
-  R.pcTok++; R.pc = null; R.book = null; R.ch = null; R.rec = null;
+  /* prima si cambia vista e colore, poi si salva: il salvataggio non deve far aspettare la barra */
   $('#reader').hidden = true; $('#library').hidden = false;
   $('#sheetHost').removeAttribute('data-rt');
   syncStatusBar(null);
   $$('#sheetHost .sheet-wrap').forEach(s => s.close());
+  await nextPaint();
+  await saveNow(); saveSNow();
+  if (R.book) R.book.dispose();
+  R.pcTok++; R.pc = null; R.book = null; R.ch = null; R.rec = null;
   renderLibrary();
 }
 function tickStats() {
