@@ -827,7 +827,9 @@ let sbTimer;
 function repaintStatusBar(from, bg) {
   clearTimeout(sbTimer);
   const old = $('#sbTint'); if (old) old.remove();
-  const to = getComputedStyle(document.body).backgroundColor;   /* sfondo di destinazione, già applicato */
+  /* colore di destinazione: NON leggerlo da body, che sta transitando e darebbe ancora quello di partenza;
+     la variabile --bg non transita ed è già aggiornata */
+  const to = bg || getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
   const el = document.createElement('div');
   el.id = 'sbTint'; el.setAttribute('aria-hidden', 'true');
   el.style.display = 'block'; el.style.backgroundColor = from || to;
