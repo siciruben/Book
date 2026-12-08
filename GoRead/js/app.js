@@ -802,41 +802,32 @@ let saveT;
 function queueSave() { clearTimeout(saveT); saveT = setTimeout(saveNow, 700); }
 async function saveNow() { clearTimeout(saveT); if (R.rec) { try { await DB.put(R.rec); } catch (e) { console.error(e); } } }
 
-/* La barra di stato (iPhone) segue il tema di lettura; rt = null ripristina i colori dell'app. */
+/* ---- Barra di stato (iPhone) ----
+   Come funziona davvero su iOS 26 (letto dal codice di WebKit, LocalFrameView::fixedContainerEdges):
+   - theme-color e apple-mobile-web-app-status-bar-style vengono ignorati;
+   - il colore si prende da un elemento fixed in cima allo schermo (centro del bordo superiore),
+     largo almeno il 90%, alto più di 10px, opaco e senza backdrop-filter: la striscia #sbTint;
+   - iOS lo rilegge SOLO quando un elemento così viene aggiunto o rimosso, MAI quando cambia colore:
+     quindi niente transizioni sul colore, e per cambiare la barra si sostituisce la striscia con una nuova
+     che nasce già col colore finale, nello stesso istante in cui cambia la schermata.
+   rt = tema di lettura; rt = null ripristina i colori dell'app. */
 function syncStatusBar(rt) {
-  const prev = barColorNow();   /* il colore che c'è sotto la barra ADESSO, prima di cambiare qualsiasi cosa */
   const bg = rt ? getComputedStyle($('#reader')).getPropertyValue('--bg').trim() : '';
   $$('meta[name="theme-color"]').forEach(m => {
     if (!m.dataset.app) m.dataset.app = m.content;
-    m.content = bg || m.dataset.app;
+    m.content = bg || m.dataset.app;   /* per i browser che lo rispettano (Android, desktop) */
   });
   document.documentElement.style.backgroundColor = document.body.style.backgroundColor = bg;
   /* anche lo sfondo di base dell'app (quello di «Oggi») prende il colore del tema finché si legge */
   if (bg) document.documentElement.style.setProperty('--bg', bg); else document.documentElement.style.removeProperty('--bg');
   document.documentElement.style.colorScheme = rt ? getComputedStyle($('#reader')).colorScheme : '';
-  repaintStatusBar(prev, bg);
-}
-function barColorNow() {
-  const t = $('#sbTint');
-  return getComputedStyle(t && t.style.display === 'block' ? t : document.body).backgroundColor;
-}
-/* iOS 26 nelle web app ignora theme-color e rilegge il colore solo quando in cima compare o sparisce un livello.
-   La striscia nasce con il colore che c'era già sotto (continuazione dello sfondo) e poi scivola al nuovo colore:
-   così non c'è mai un salto netto tra ciò che si vede e ciò che iOS ha letto. */
-let sbTimer;
-function repaintStatusBar(from, bg) {
-  clearTimeout(sbTimer);
-  const old = $('#sbTint'); if (old) old.remove();
-  /* colore di destinazione: NON leggerlo da body, che sta transitando e darebbe ancora quello di partenza;
-     la variabile --bg non transita ed è già aggiornata */
-  const to = bg || getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  /* striscia nuova con il colore finale (aggiunta prima, vecchia tolta subito dopo, nello stesso istante) */
+  const old = $('#sbTint');
   const el = document.createElement('div');
   el.id = 'sbTint'; el.setAttribute('aria-hidden', 'true');
-  el.style.display = 'block'; el.style.backgroundColor = from || to;
+  if (bg) el.style.backgroundColor = bg;   /* senza bg usa var(--bg) del CSS, cioè i colori dell'app */
   document.body.appendChild(el);
-  void el.offsetHeight;                 /* fissa il colore di partenza prima di avviare la transizione */
-  el.style.backgroundColor = to;
-  if (!bg) sbTimer = setTimeout(() => el.remove(), 900);   /* fuori dalla lettura non serve */
+  if (old) old.remove();
 }
 /* Carica il carattere scelto prima di mostrare il testo, così non si vede quello di ripiego. */
 function loadReadingFont() {
@@ -857,10 +848,6 @@ function applyPrefs() {
   $('#warm').style.opacity = (S.warm / 100 * 0.42).toFixed(3);
 }
 /* Aspetta che il browser abbia davvero disegnato il fotogramma corrente (con rete di sicurezza se rAF non parte). */
-function fadeIn(el) {
-  el.classList.remove('fadein'); void el.offsetWidth; el.classList.add('fadein');
-  el.addEventListener('animationend', () => el.classList.remove('fadein'), { once: true });
-}
 function nextPaint() {
   return Promise.race([
     new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 30)))),
@@ -875,7 +862,6 @@ async function openReader(id, at) {
   const rt0 = resolveTheme();
   rd.dataset.rt = rt0; $('#sheetHost').dataset.rt = rt0;
   $('#library').hidden = true; rd.hidden = false; $('#loader').hidden = false;
-  fadeIn(rd);
   $('#loaderTxt').textContent = 'Apro «' + rec.title + '»…';
   syncStatusBar(rt0);
   /* EPUB.load blocca il thread: senza questa pausa il fotogramma con il nuovo colore non viene mai disegnato prima */
@@ -907,7 +893,7 @@ async function closeReader() {
   clearInterval(R.tick); TTS.stop(); closeDrawer(); closeAa(); $('#notePop').hidden = true;
   hideBars();
   /* prima si cambia vista e colore, poi si salva: il salvataggio non deve far aspettare la barra */
-  $('#reader').hidden = true; $('#library').hidden = false; fadeIn($('#library'));
+  $('#reader').hidden = true; $('#library').hidden = false;
   $('#sheetHost').removeAttribute('data-rt');
   syncStatusBar(null);
   $$('#sheetHost .sheet-wrap').forEach(s => s.close());
@@ -2110,7 +2096,7 @@ function bindReader() {
     const w = rd.clientWidth, h = rd.clientHeight;
     if (w !== R.rw || h !== R.rh) { R.rw = w; R.rh = h; relayoutSoon(); }
   }).observe(rd);
-  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (S.rtheme === 'auto' && !rd.hidden) applyPrefs(); });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (!rd.hidden) { if (S.rtheme === 'auto') applyPrefs(); } else syncStatusBar(null); /* chiaro/scuro del telefono: la barra va riletta */ });
   if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => { if (R.ch) relayoutSoon(); });
 }
 
