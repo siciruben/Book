@@ -25,6 +25,28 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
   addEventListener('orientationchange', () => setTimeout(apply, 300));
   addEventListener('pageshow', apply);
 })();
+/* Feedback tattile. Android: navigator.vibrate. iPhone (Safari e web app): non esiste un'API, quindi si usa il
+   colpetto del Taptic Engine che parte quando si tocca un <input type="checkbox" switch> (iOS 17.4+):
+   un interruttore nascosto, che viene «toccato» da codice. Deve partire da un gesto dell'utente.
+   haptic('tap') = colpetto leggero · 'success' = doppio colpetto. Si spegne da Aa > Altre impostazioni. */
+const haptic = (() => {
+  let lab = null, last = 0;
+  const make = () => {
+    if (lab) return;
+    lab = document.createElement('label');
+    lab.setAttribute('aria-hidden', 'true');
+    lab.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none';
+    const inp = document.createElement('input');
+    inp.type = 'checkbox'; inp.setAttribute('switch', ''); inp.tabIndex = -1;
+    lab.appendChild(inp); document.body.appendChild(lab);
+  };
+  return kind => {
+    if (typeof S !== 'undefined' && S.haptic === false) return;
+    const now = Date.now(); if (now - last < 35) return; last = now;
+    if (navigator.vibrate) { try { navigator.vibrate(kind === 'success' ? [14, 70, 22] : 8); } catch (e) { /* ignora */ } return; }
+    try { make(); lab.click(); if (kind === 'success') setTimeout(() => { try { lab.click(); } catch (e) { /* ignora */ } }, 110); } catch (e) { /* ignora */ }
+  };
+})();
 const raf = () => new Promise(r => requestAnimationFrame(() => r()));
 const cssq = s => (window.CSS && CSS.escape) ? CSS.escape(s) : String(s).replace(/["\\]/g, '\\$&');
 const nf = n => Number(n).toLocaleString('it-IT');
@@ -100,7 +122,7 @@ function fold(s) {
 /* ======================= impostazioni ======================= */
 const DEF = {
   rtheme: 'auto', font: 'crimson', size: 100, lh: 1.5, margin: 1, justify: true, hyphen: true, dropcap: true, mode: 'paged', spread: 'auto', turn: 'sfoglia',
-  bright: 100, warm: 0, footer: 0, wpm: 238, wpmN: 0, wpmAuto: true, goal: 20, publisher: true, tapNav: true,
+  bright: 100, warm: 0, footer: 0, wpm: 238, wpmN: 0, wpmAuto: true, goal: 20, publisher: true, tapNav: true, haptic: true,
   libView: 'grid', sort: 'recent', shelves: [], days: {}, sess: {}, recentQ: [], ttsRate: 1, demoDone: false, hint: false
 };
 let S = Object.assign({}, DEF);
@@ -736,7 +758,7 @@ async function onAction(e) {
   const t = e.target; let el;
   if ((el = t.closest('[data-menu]'))) { e.stopPropagation(); bookMenu(el.dataset.menu); return; }
   if ((el = t.closest('[data-read]'))) { openReader(el.dataset.read); return; }
-  if ((el = t.closest('[data-go]'))) { setTab(el.dataset.go, { sort: el.dataset.sort, filter: el.dataset.filter }); return; }
+  if ((el = t.closest('[data-go]'))) { if (el.closest('#tabbar')) haptic('tap'); setTab(el.dataset.go, { sort: el.dataset.sort, filter: el.dataset.filter }); return; }
   if ((el = t.closest('[data-stab]'))) { libFilter = el.dataset.stab; renderLibTab(); return; }
   if ((el = t.closest('[data-shelf]'))) { libShelf = libShelf === el.dataset.shelf ? null : el.dataset.shelf; renderLibTab(); return; }
   if (t.closest('[data-add]')) { $('#fileIn').click(); return; }
@@ -924,10 +946,15 @@ async function closeReader() {
   R.pcTok++; R.pc = null; R.book = null; R.ch = null; R.rec = null;
   renderLibrary();
 }
+document.addEventListener('pointerup', () => { if (R.goalHap) { R.goalHap = false; haptic('success'); } }, true);
 function tickStats() {
   if (!R.rec || document.hidden || Date.now() - R.lastAct > 120000) return;
   R.rec.readSecs = (R.rec.readSecs || 0) + 1;
-  const k = dayKey(); S.days[k] = (S.days[k] || 0) + 1;
+  const k = dayKey(), before = S.days[k] || 0; S.days[k] = before + 1;
+  if (before < S.goal * 60 && before + 1 >= S.goal * 60) {
+    /* obiettivo raggiunto: su Android subito; su iPhone il colpetto deve partire da un tocco, quindi al prossimo tocco */
+    if (navigator.vibrate) haptic('success'); else R.goalHap = true;
+  }
   if (++R.tc % 20 === 0) { saveSNow(); queueSave(); }
 }
 
@@ -1420,7 +1447,9 @@ function updateChrome(animateRibbon) {
 }
 function buildTicks() {
   const r = R.rec;
-  $('#ticks').innerHTML = r.toc.filter(t => t.level === 0 || r.toc.length < 40).map(t => `<i style="left:${(t.g / Math.max(1, r.totalChars) * 100).toFixed(2)}%"></i>`).join('');
+  const marks = r.toc.filter(t => t.level === 0 || r.toc.length < 40);
+  R.tickPos = marks.map(t => t.g / Math.max(1, r.totalChars) * 1000);   /* posizioni sul cursore (0–1000) per il feedback */
+  $('#ticks').innerHTML = marks.map(t => `<i style="left:${(t.g / Math.max(1, r.totalChars) * 100).toFixed(2)}%"></i>`).join('');
 }
 function pushBack() {
   if (!R.ch) return;
@@ -1714,6 +1743,7 @@ function buildAa() {
     <label class="chk"><input type="checkbox" data-k="hyphen" ${S.hyphen ? 'checked' : ''}><span>Sillabazione automatica</span></label>
     <label class="chk"><input type="checkbox" data-k="publisher" ${S.publisher ? 'checked' : ''}><span>Stile dell’editore</span></label>
     <label class="chk"><input type="checkbox" data-k="tapNav" ${S.tapNav ? 'checked' : ''}><span>Gira pagina toccando i bordi</span></label>
+    <label class="chk"><input type="checkbox" data-k="haptic" ${S.haptic !== false ? 'checked' : ''}><span>Feedback tattile</span></label>
   </details>`;
   pop.scrollTop = keepTop;
 }
@@ -1878,7 +1908,7 @@ function bindReader() {
     const k = e.target.dataset.k; if (!k) return;
     const v = e.target.type === 'checkbox' ? e.target.checked : +e.target.value;
     if (e.target.type === 'range') e.target.style.setProperty('--p', slP(v, +e.target.min, +e.target.max));
-    setPref(k, v, !['bright', 'warm'].includes(k));
+    setPref(k, v, !['bright', 'warm', 'haptic'].includes(k));
   });
   document.addEventListener('pointerdown', e => {
     if (!$('#aaPop').hidden && !e.target.closest('#aaPop,#bAa,#scrim')) closeAa();
@@ -1892,6 +1922,18 @@ function bindReader() {
     tip.hidden = false; tip.textContent = `${i.label} · ${Math.round(sc.value / 10)}%`;
     tip.style.left = clamp(8 + (sc.value / 1000) * (sc.clientWidth - 16), 60, sc.clientWidth - 60) + 'px';
   };
+  let lastV = null;
+  sc.addEventListener('input', () => {
+    /* un colpetto ogni volta che il cursore passa sopra il trattino di un capitolo */
+    const v = +sc.value;
+    if (lastV !== null && v !== lastV && R.tickPos) {
+      const a = Math.min(lastV, v), b = Math.max(lastV, v);
+      if (R.tickPos.some(p => p >= a && p <= b)) haptic('tap');
+    }
+    lastV = v;
+  });
+  sc.addEventListener('pointerdown', () => { lastV = +sc.value; });
+  sc.addEventListener('change', () => { lastV = null; });
   sc.addEventListener('input', () => { R.dragging = true; sc.style.setProperty('--p', (sc.value / 10) + '%'); showTip(); });
   sc.addEventListener('change', async () => {
     R.dragging = false; tip.hidden = true;
