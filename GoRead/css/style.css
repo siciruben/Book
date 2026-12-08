@@ -80,7 +80,7 @@ em{font-style:italic}
 .cover.gen .g-a{position:absolute;left:8%;right:8%;bottom:5.5%;text-align:center;font:600 3.5cqw/1 var(--ui);letter-spacing:.2em;text-transform:uppercase;color:var(--cs);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 
 /* ---------- struttura: pagine a schede + barra in basso ---------- */
-:root{--sat:env(safe-area-inset-top,0px);--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--tbh:62px}
+:root{--sbx:0px;--sat:calc(env(safe-area-inset-top,0px) + var(--sbx));--sab:env(safe-area-inset-bottom,0px);--sal:env(safe-area-inset-left,0px);--sar:env(safe-area-inset-right,0px);--tbh:62px}
 #library{background:var(--bg)}
 #tabpages{position:absolute;inset:0 0 calc(var(--tbh) + var(--sab)) 0}
 .tabpage{position:absolute;inset:0}
@@ -471,11 +471,15 @@ textarea{min-height:120px}
 
 /* ---------- ottimizzazioni iPhone / mobile ---------- */
 html{-webkit-text-size-adjust:100%;text-size-adjust:100%;overscroll-behavior:none}
-body{position:fixed;inset:0;height:auto;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;overscroll-behavior:none;touch-action:pan-x pan-y}
+body{position:fixed;inset:0;height:var(--appH,auto);-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;overscroll-behavior:none;touch-action:pan-x pan-y}
 #app{position:absolute;inset:0;height:auto}
 button,.card,.chip,.stab,.tb,label{touch-action:manipulation;-webkit-user-select:none;user-select:none}
 input,textarea,select{font-size:16px;-webkit-user-select:text;user-select:text}
-@media (display-mode:standalone){body{background:var(--bg)}}
+@media (display-mode:standalone){body{background:var(--bg)}
+  /* barra di stato trasparente: iOS 26 sfoca una fascia sotto l'orario. --sbx abbassa barre e titoli
+     quanto serve per uscire da quella fascia (0 = nessuno spostamento) */
+  :root{--sbx:14px}
+}
 @media (max-width:380px){.cont{grid-template-columns:88px minmax(0,1fr);gap:14px}.ths{gap:5px}.th-sw{font-size:19px}}
 
 /* ---------- raccordi tra libreria e lettore ---------- */

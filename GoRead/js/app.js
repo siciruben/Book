@@ -8,6 +8,22 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
+/* Con la barra di stato trasparente iOS calcola l'altezza della pagina come «schermo meno barra di stato»
+   ma la disegna dall'alto: in fondo restano ~59pt vuoti. Si forza l'altezza reale dello schermo. */
+(function fitViewport() {
+  const root = document.documentElement;
+  const apply = () => {
+    const portrait = innerHeight >= innerWidth;
+    const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+    const deficit = full - innerHeight;
+    if (navigator.standalone && deficit > 1 && deficit < 100) root.style.setProperty('--appH', full + 'px');
+    else root.style.removeProperty('--appH');
+  };
+  apply();
+  addEventListener('resize', () => setTimeout(apply, 60));
+  addEventListener('orientationchange', () => setTimeout(apply, 300));
+  addEventListener('pageshow', apply);
+})();
 const raf = () => new Promise(r => requestAnimationFrame(() => r()));
 const cssq = s => (window.CSS && CSS.escape) ? CSS.escape(s) : String(s).replace(/["\\]/g, '\\$&');
 const nf = n => Number(n).toLocaleString('it-IT');
