@@ -470,8 +470,8 @@ textarea{min-height:120px}
 [data-rt="notte"] .pcard,[data-rt="ardesia"] .pcard{box-shadow:0 0 0 1px rgba(255,255,255,.16),0 0 calc(30px*var(--sh,.5)) rgba(255,255,255,calc(.10*var(--sh,.5)))}
 
 /* ---------- ottimizzazioni iPhone / mobile ---------- */
-html{-webkit-text-size-adjust:100%;text-size-adjust:100%;overscroll-behavior:none}
-body{position:fixed;inset:0;height:var(--appH,auto);-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;overscroll-behavior:none;touch-action:pan-x pan-y}
+html{-webkit-text-size-adjust:100%;text-size-adjust:100%;overscroll-behavior:none;height:var(--appH,100%);overflow:hidden}
+body{position:var(--bpos,fixed);inset:0;height:var(--appH,auto);-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;overscroll-behavior:none;touch-action:pan-x pan-y}
 #app{position:absolute;inset:0;height:auto}
 button,.card,.chip,.stab,.tb,label{touch-action:manipulation;-webkit-user-select:none;user-select:none}
 input,textarea,select{font-size:16px;-webkit-user-select:text;user-select:text}

@@ -16,8 +16,9 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
     const portrait = innerHeight >= innerWidth;
     const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
     const deficit = full - innerHeight;
-    if (navigator.standalone && deficit > 1 && deficit < 100) root.style.setProperty('--appH', full + 'px');
-    else root.style.removeProperty('--appH');
+    /* body NON fixed: iOS disegna gli elementi fixed solo dentro la vecchia altezza della pagina e taglierebbe il fondo */
+    if (navigator.standalone && deficit > 1 && deficit < 100) { root.style.setProperty('--appH', full + 'px'); root.style.setProperty('--bpos', 'absolute'); }
+    else { root.style.removeProperty('--appH'); root.style.removeProperty('--bpos'); }
   };
   apply();
   addEventListener('resize', () => setTimeout(apply, 60));
