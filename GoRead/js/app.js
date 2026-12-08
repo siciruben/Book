@@ -12,18 +12,26 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
    ma la disegna dall'alto: in fondo restano ~59pt vuoti. Si forza l'altezza reale dello schermo. */
 (function fitViewport() {
   const root = document.documentElement;
+  /* misura la fascia sotto l'orario: se c'è, la barra di stato è trasparente e l'app deve essere alta quanto lo schermo */
+  const probe = document.createElement('div');
+  probe.style.cssText = 'position:absolute;top:0;left:0;width:0;height:env(safe-area-inset-top,0px);visibility:hidden;pointer-events:none';
+  document.body.appendChild(probe);
   const apply = () => {
     const portrait = innerHeight >= innerWidth;
     const full = portrait ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
     const deficit = full - innerHeight;
+    /* all'apertura iOS a volte dichiara già l'altezza intera (deficit 0) ma impagina con quella ridotta:
+       su iPhone con la fascia in alto si forza comunque. Un deficit grande è la tastiera aperta. */
+    const underStatusBar = /iPhone/.test(navigator.userAgent) && probe.offsetHeight >= 20;
     /* body NON fixed: iOS disegna gli elementi fixed solo dentro la vecchia altezza della pagina e taglierebbe il fondo */
-    if (navigator.standalone && deficit > 1 && deficit < 100) { root.style.setProperty('--appH', full + 'px'); root.style.setProperty('--bpos', 'absolute'); }
+    if (navigator.standalone && deficit < 100 && (underStatusBar || deficit > 1)) { root.style.setProperty('--appH', full + 'px'); root.style.setProperty('--bpos', 'absolute'); }
     else { root.style.removeProperty('--appH'); root.style.removeProperty('--bpos'); }
   };
-  apply();
-  addEventListener('resize', () => setTimeout(apply, 60));
-  addEventListener('orientationchange', () => setTimeout(apply, 300));
-  addEventListener('pageshow', apply);
+  /* le misure di iOS possono assestarsi in ritardo: si ricontrolla più volte */
+  const recheck = () => { apply(); [60, 300, 1000, 2500].forEach(t => setTimeout(apply, t)); };
+  recheck();
+  ['resize', 'orientationchange', 'pageshow', 'load', 'focus', 'focusout'].forEach(e => addEventListener(e, recheck));
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) recheck(); });
 })();
 /* Feedback tattile.
    Android: navigator.vibrate, da codice, ovunque.
