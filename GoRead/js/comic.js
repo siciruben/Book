@@ -37,17 +37,30 @@ const COMIC = (function () {
     if (k === 'rar') {
       const { wasm } = await unrar();
       const ex = await window.UnRar.createExtractorFromData({ wasmBinary: wasm, data: buf });
-      const names = [...ex.getFileList().fileHeaders].filter(h => !h.flags.directory && okName(h.name)).map(h => h.name);
+      const list = ex.getFileList(), solid = !!(list.arcHeader && list.arcHeader.flags.solid);
+      const names = [...list.fileHeaders].filter(h => !h.flags.directory && okName(h.name)).map(h => h.name);
       names.sort(coll.compare);
-      /* l'estrazione RAR è sequenziale: si decomprimono tutte le pagine una volta sola */
-      let cache = null;
-      const all = () => cache || (cache = (() => {
-        const m = new Map(), set = new Set(names);
-        const r = ex.extract({ files: h => set.has(h.name) });
-        for (const f of r.files) if (f.extraction) m.set(f.fileHeader.name, f.extraction.buffer.slice(f.extraction.byteOffset, f.extraction.byteOffset + f.extraction.byteLength));
-        return m;
-      })());
-      return { names, get: async n => all().get(n) };
+      const copy = u => u.buffer.slice(u.byteOffset, u.byteOffset + u.byteLength);
+      let q = Promise.resolve();                       /* una sola estrazione alla volta */
+      const serial = fn => (q = q.then(fn, fn));
+      if (!solid) {
+        /* archivio normale: ogni pagina si decomprime da sola, quando serve */
+        return { names, get: n => serial(() => { let out; for (const f of ex.extract({ files: [n] }).files) if (f.extraction && !out) out = copy(f.extraction); return out; }) };
+      }
+      /* archivio «solido»: si decomprime in sequenza, un po' alla volta, tenendo le pagine già passate */
+      const set = new Set(names), done = new Map(); let it = null;
+      return { names, get: n => serial(async () => {
+        if (done.has(n)) return done.get(n).arrayBuffer();
+        if (!it) it = ex.extract({ files: h => set.has(h.name) }).files[Symbol.iterator]();
+        for (;;) {
+          const r = it.next(); if (r.done) break;
+          const f = r.value; if (!f.extraction) continue;
+          const buf = copy(f.extraction); done.set(f.fileHeader.name, new Blob([buf]));
+          if (f.fileHeader.name === n) return buf;
+          await sleep(0);
+        }
+        return done.has(n) ? done.get(n).arrayBuffer() : undefined;
+      }) };
     }
     throw new Error('il file non è un archivio CBR o CBZ valido.');
   }
@@ -74,7 +87,7 @@ const COMIC = (function () {
   }
 
   /* ---- lettore ---- */
-  const C = { rec: null, urls: [], i: 0, z: 1, x: 0, y: 0, chrome: true, tok: 0 };
+  const C = { rec: null, arch: null, names: [], n: 0, cache: new Map(), pend: new Map(), seq: 0, i: 0, z: 1, x: 0, y: 0, chrome: true, tok: 0 };
   let host = null;
   function build() {
     if (host) return host;
@@ -99,20 +112,37 @@ const COMIC = (function () {
     const mx = Math.max(0, (w - W) / 2), my = Math.max(0, (h - H) / 2);
     C.x = clamp(C.x, -mx, mx); C.y = clamp(C.y, -my, my);
   }
-  function show(i, dir) {
-    const rec = C.rec; i = clamp(i, 0, C.urls.length - 1);
-    C.i = i; C.z = 1; C.x = 0; C.y = 0;
-    const im = img(); im.src = C.urls[i]; apply();
-    const n = C.urls.length, num = i + 1;
+  async function ensure(i) {
+    if (C.cache.has(i)) return C.cache.get(i);
+    if (!C.pend.has(i)) {
+      const arch = C.arch;
+      C.pend.set(i, (async () => {
+        const d = await arch.get(C.names[i]); if (!d) throw new Error('pagina non leggibile');
+        const u = URL.createObjectURL(new Blob([d], { type: mimeOf(C.names[i]) }));
+        if (arch !== C.arch) { URL.revokeObjectURL(u); throw new Error('chiuso'); }
+        C.cache.set(i, u); return u;
+      })().finally(() => C.pend.delete(i)));
+    }
+    return C.pend.get(i);
+  }
+  const trim = i => { for (const [k, u] of C.cache) if (Math.abs(k - i) > 4) { URL.revokeObjectURL(u); C.cache.delete(k); } };
+  function show(i) {
+    const rec = C.rec; i = clamp(i, 0, C.n - 1);
+    C.i = i; C.z = 1; C.x = 0; C.y = 0; apply();
+    const n = C.n, num = i + 1, my = ++C.seq;
     $('#cmScrub', host).value = rtlVal(num); $('#cmL').textContent = rec.rtl ? n + ' pagine' : `Pagina ${num} di ${n}`; $('#cmR').textContent = rec.rtl ? `Pagina ${num} di ${n}` : Math.round(num / n * 100) + '%';
     rec.pos = { spine: 0, off: i }; rec.progress = n > 1 ? i / (n - 1) : 1;
     if (i === n - 1 && !rec.finished) { rec.finished = true; rec.progress = 1; toast('Hai finito «' + rec.title + '»'); }
     queueSave(); R.lastAct = Date.now();
-    /* precarica la pagina successiva */
-    [i + 1, i - 1].forEach(k => { if (C.urls[k]) { const p = new Image(); p.src = C.urls[k]; } });
+    host.classList.toggle('cm-wait', !C.cache.has(i));
+    ensure(i).then(u => {
+      if (my !== C.seq) return;
+      img().src = u; host.classList.remove('cm-wait'); trim(i);
+      [i + 1, i + 2, i - 1].forEach(k => { if (k >= 0 && k < n) ensure(k).catch(() => {}); });   /* precarica le vicine */
+    }).catch(e => { if (my === C.seq && e.message !== 'chiuso') { host.classList.remove('cm-wait'); toast('Non riesco a leggere la pagina ' + num + ': ' + niceErr(e), 4500); } });
   }
-  const rtlVal = num => C.rec.rtl ? C.urls.length + 1 - num : num;
-  const next = () => { if (C.i < C.urls.length - 1) show(C.i + 1); else toast('Ultima pagina'); };
+  const rtlVal = num => C.rec.rtl ? C.n + 1 - num : num;
+  const next = () => { if (C.i < C.n - 1) show(C.i + 1); else toast('Ultima pagina'); };
   const prev = () => { if (C.i > 0) show(C.i - 1); };
   const turn = fwd => fwd ? next() : prev();
   function label() {
@@ -131,7 +161,7 @@ const COMIC = (function () {
       else if (a === 'dir') { C.rec.rtl = !C.rec.rtl; label(); show(C.i); }
       else if (a === 'fit') { C.rec.fit = (C.rec.fit || 'page') === 'page' ? 'width' : 'page'; label(); show(C.i); }
     });
-    $('#cmScrub', host).addEventListener('input', e => { const v = +e.target.value; show((C.rec.rtl ? C.urls.length + 1 - v : v) - 1); });
+    $('#cmScrub', host).addEventListener('input', e => { const v = +e.target.value; show((C.rec.rtl ? C.n + 1 - v : v) - 1); });
     /* gesti: tocco ai bordi, scorrimento, doppio tocco per ingrandire, trascinamento da ingrandito */
     const P = new Map(); let sx = 0, sy = 0, st0 = 0, lastTap = 0, moved = false, pinch0 = 0, z0 = 1, px = 0, py = 0;
     st.addEventListener('pointerdown', e => {
@@ -170,11 +200,12 @@ const COMIC = (function () {
       const k = e.key;
       if (k === 'ArrowRight') turn(!C.rec.rtl); else if (k === 'ArrowLeft') turn(!!C.rec.rtl);
       else if (k === ' ' || k === 'PageDown') { e.preventDefault(); next(); } else if (k === 'PageUp') prev();
-      else if (k === 'Home') show(0); else if (k === 'End') show(C.urls.length - 1);
+      else if (k === 'Home') show(0); else if (k === 'End') show(C.n - 1);
       else if (k === 'Escape') close(); else return;
       e.preventDefault();
     });
   }
+  function cleanup() { C.seq++; C.cache.forEach(u => URL.revokeObjectURL(u)); C.cache.clear(); C.pend.clear(); C.arch = null; C.names = []; C.n = 0; }
   async function openComic(rec) {
     build(); const tok = ++C.tok;
     const th = resolveTheme(); host.dataset.rt = th;
@@ -184,14 +215,9 @@ const COMIC = (function () {
     try {
       const buf = await DB.file(rec.id); if (!buf) throw new Error('il file del fumetto non è più disponibile');
       const a = await open(buf);
-      C.urls.forEach(u => URL.revokeObjectURL(u)); C.urls = [];
-      for (let k = 0; k < a.names.length; k++) {
-        if (tok !== C.tok) return;
-        const d = await a.get(a.names[k]);
-        if (d) C.urls.push(URL.createObjectURL(new Blob([d], { type: mimeOf(a.names[k]) })));
-        if (k === 0 || k % 12 === 11) { $('#cmLoadTxt', host).textContent = `Preparo le pagine… ${k + 1} di ${a.names.length}`; await sleep(0); }
-      }
-      if (!C.urls.length) throw new Error('nel fumetto non ci sono pagine leggibili');
+      if (tok !== C.tok) return;
+      if (!a.names.length) throw new Error('nel fumetto non ci sono pagine leggibili');
+      cleanup(); C.arch = a; C.names = a.names; C.n = a.names.length;
     } catch (e) {
       console.error(e); toast('Impossibile aprire il fumetto: ' + niceErr(e), 5000);
       host.hidden = true; $('#library').hidden = false; syncStatusBar(null); return;
@@ -200,10 +226,10 @@ const COMIC = (function () {
     { const k = dayKey(); S.sess[k] = (S.sess[k] || 0) + 1; saveS(); }
     R.lastAct = Date.now(); R.tc = R.tc || 0;
     $('#cmTitle').textContent = rec.title;
-    const sc = $('#cmScrub', host); sc.max = C.urls.length; 
+    const sc = $('#cmScrub', host); sc.max = C.n;
     label(); setChromeC(true);
     $('.cm-load', host).hidden = true;
-    const start = rec.finished && rec.pos.off >= C.urls.length - 1 ? 0 : (rec.pos && rec.pos.off) || 0;
+    const start = rec.finished && rec.pos.off >= C.n - 1 ? 0 : clamp((rec.pos && rec.pos.off) || 0, 0, C.n - 1);
     show(start);
     clearInterval(R.tick); R.tick = setInterval(tickStats, 1000);
     setTimeout(() => { if (C.rec === rec) setChromeC(false); }, 2200);
@@ -212,8 +238,8 @@ const COMIC = (function () {
     clearInterval(R.tick); C.tok++;
     host.hidden = true; $('#library').hidden = false; syncStatusBar(null);
     await nextPaint(); await saveNow(); saveSNow();
-    C.urls.forEach(u => URL.revokeObjectURL(u)); C.urls = []; img().removeAttribute('src');
+    cleanup(); img().removeAttribute('src');
     C.rec = null; R.rec = null; renderLibrary();
   }
-  return { isComicFile, importOne, openComic };
+  return { isComicFile, importOne, openComic, open };
 })();
