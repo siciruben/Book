@@ -31,7 +31,7 @@
         <div class="pg-scroll"><div class="pg-in wide">
           <div class="pg-head"><h1 class="pg-title">Libreria</h1>
             <div class="pg-acts"><button id="btnView" class="rb" aria-label="Cambia vista"></button><button id="btnAdd" class="rb dark" aria-label="Aggiungi libri"></button></div>
-            <input id="fileIn" type="file" accept=".epub,.cbr,.cbz,application/epub+zip,application/vnd.comicbook-rar,application/vnd.comicbook+zip,application/x-cbr,application/x-cbz" multiple hidden>
+            <input id="fileIn" type="file" multiple hidden>
           </div>
           <label class="ul-search"><span id="icLibSearch"></span><input id="libSearch" type="search" placeholder="Cerca titolo o autore" aria-label="Cerca titolo o autore" autocomplete="off"></label>
           <nav id="statusTabs" class="stabs" aria-label="Stato di lettura"></nav>
@@ -136,7 +136,7 @@
 <script src="js/epub.js"></script>
 <script src="js/curl.js?v=18"></script>
 <script src="js/comic.js?v=2"></script>
-<script src="js/app.js?v=33"></script>
+<script src="js/app.js?v=34"></script>
 <script>if("serviceWorker"in navigator&&location.protocol.startsWith("http"))addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script>
 </body>
 </html>
