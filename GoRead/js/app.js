@@ -620,6 +620,7 @@ async function shrinkCover(blob) {
 }
 function niceErr(e) {
   const m = String((e && e.message) || e);
+  if (e && e.plain) return m;
   if (/central directory|corrupt|zip|signature/i.test(m)) return 'il file non sembra un EPUB valido o è incompleto. Se è su iCloud, scaricalo prima sul dispositivo.';
   return m;
 }

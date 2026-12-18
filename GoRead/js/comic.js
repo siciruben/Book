@@ -1,6 +1,7 @@
 'use strict';
 /* GoRead · fumetti CBR / CBZ: importazione e lettore a pagine intere */
 const COMIC = (function () {
+  const fail = m => Object.assign(new Error(m), { plain: true });
   const IMG = /\.(jpe?g|png|gif|webp|avif|bmp)$/i;
   const MIME = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', avif: 'image/avif', bmp: 'image/bmp' };
   const mimeOf = n => MIME[(n.split('.').pop() || '').toLowerCase()] || 'image/jpeg';
@@ -25,16 +26,72 @@ const COMIC = (function () {
     if (u[0] === 0x50 && u[1] === 0x4b) return 'zip';
     return '';
   }
+
+  /* ---- ZIP letto a pezzi dal file (senza caricarlo tutto in memoria) ---- */
+  const U16 = (d, o) => d.getUint16(o, true), U32 = (d, o) => d.getUint32(o, true), U64 = (d, o) => U32(d, o) + U32(d, o + 4) * 4294967296;
+  async function zipBlob(blob) {
+    if (typeof DecompressionStream === 'undefined') throw fail('nodecomp');
+    const size = blob.size, tl = Math.min(size, 65557 + 22);
+    const tail = new DataView(await blob.slice(size - tl, size).arrayBuffer());
+    let e = -1; for (let i = tl - 22; i >= 0; i--) if (U32(tail, i) === 0x06054b50) { e = i; break; }
+    if (e < 0) throw fail('il file non sembra un archivio zip valido o è incompleto');
+    let count = U16(tail, e + 10), cdSize = U32(tail, e + 12), cdOff = U32(tail, e + 16);
+    if (count === 0xffff || cdOff === 0xffffffff || cdSize === 0xffffffff) {
+      if (e < 20 || U32(tail, e - 20) !== 0x07064b50) throw fail('archivio zip64 non leggibile');
+      const z64 = U64(tail, e - 20 + 8);
+      const r = new DataView(await blob.slice(z64, z64 + 56).arrayBuffer());
+      if (U32(r, 0) !== 0x06064b50) throw fail('archivio zip64 non leggibile');
+      count = U64(r, 32); cdSize = U64(r, 40); cdOff = U64(r, 48);
+    }
+    const cd = await blob.slice(cdOff, cdOff + cdSize).arrayBuffer(), dv = new DataView(cd), u8 = new Uint8Array(cd), td = new TextDecoder('utf-8');
+    const ent = new Map(); let o = 0;
+    while (o + 46 <= cd.byteLength && U32(dv, o) === 0x02014b50) {
+      const flags = U16(dv, o + 8), method = U16(dv, o + 10); let csz = U32(dv, o + 20), usz = U32(dv, o + 24);
+      const nl = U16(dv, o + 28), xl = U16(dv, o + 30), cl = U16(dv, o + 32); let off = U32(dv, o + 42);
+      const name = td.decode(u8.subarray(o + 46, o + 46 + nl));
+      if (usz === 0xffffffff || csz === 0xffffffff || off === 0xffffffff) {
+        let x = o + 46 + nl; const xe = x + xl;
+        while (x + 4 <= xe) {
+          const id = U16(dv, x), len = U16(dv, x + 2);
+          if (id === 1) { let q = x + 4; if (usz === 0xffffffff) { usz = U64(dv, q); q += 8; } if (csz === 0xffffffff) { csz = U64(dv, q); q += 8; } if (off === 0xffffffff) off = U64(dv, q); break; }
+          x += 4 + len;
+        }
+      }
+      ent.set(name, { flags, method, csz, usz, off });
+      o += 46 + nl + xl + cl;
+    }
+    const names = [...ent.keys()].filter(n => !n.endsWith('/') && okName(n)).sort(coll.compare);
+    const get = async n => {
+      const en = ent.get(n); if (!en) return undefined;
+      if (en.flags & 1) throw fail('il fumetto è protetto da password');
+      const lh = new DataView(await blob.slice(en.off, en.off + 30).arrayBuffer());
+      if (U32(lh, 0) !== 0x04034b50) throw fail('archivio danneggiato');
+      const st = en.off + 30 + U16(lh, 26) + U16(lh, 28), data = blob.slice(st, st + en.csz);
+      if (en.method === 0) return data.arrayBuffer();
+      if (en.method !== 8) throw fail('compressione zip non supportata');
+      return new Response(data.stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer();
+    };
+    return { names, get };
+  }
   /* restituisce { names:[...ordinati], get(name)->Promise<ArrayBuffer>, all(cb) } */
-  async function open(buf) {
-    const k = kind(buf);
+  const RAR_MAX = 700 * 1048576;   /* il decoder RAR tiene tutto il file in memoria */
+  async function head(src) { return src instanceof Blob ? src.slice(0, 8).arrayBuffer() : src; }
+  async function open(src) {
+    const k = kind(await head(src));
     if (k === 'zip') {
-      const zip = await JSZip.loadAsync(buf);
-      const names = []; zip.forEach((p, f) => { if (!f.dir && okName(p)) names.push(p); });
-      names.sort(coll.compare);
-      return { names, get: n => zip.file(n).async('arraybuffer') };
+      const blob = src instanceof Blob ? src : new Blob([src]);
+      try { return await zipBlob(blob); } catch (e) {
+        if (!/nodecomp|zip64|zip valido|danneggiato/.test(e.message) || blob.size > 300 * 1048576) throw e;
+        /* ripiego per browser vecchi o zip insoliti: JSZip, solo se il file è piccolo */
+        const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+        const names = []; zip.forEach((p, f) => { if (!f.dir && okName(p)) names.push(p); });
+        names.sort(coll.compare);
+        return { names, get: n => zip.file(n).async('arraybuffer') };
+      }
     }
     if (k === 'rar') {
+      if (src.size > RAR_MAX || src.byteLength > RAR_MAX) throw fail('questo CBR pesa più di ' + Math.round(RAR_MAX / 1048576) + ' MB: il decoder RAR lo terrebbe tutto in memoria e il browser si bloccherebbe. Convertilo in CBZ (stesse pagine, formato zip) e aggiungilo di nuovo.');
+      const buf = src instanceof Blob ? await src.arrayBuffer() : src;
       const { wasm } = await unrar();
       const ex = await window.UnRar.createExtractorFromData({ wasmBinary: wasm, data: buf });
       const list = ex.getFileList(), solid = !!(list.arcHeader && list.arcHeader.flags.solid);
@@ -62,27 +119,27 @@ const COMIC = (function () {
         return done.has(n) ? done.get(n).arrayBuffer() : undefined;
       }) };
     }
-    throw new Error('il file non è un archivio CBR o CBZ valido.');
+    throw fail('il file non è un archivio CBR o CBZ valido.');
   }
 
   /* ---- importazione ---- */
   async function importOne(file) {
-    const buf = await file.arrayBuffer();
-    if (!buf.byteLength) throw new Error('il file è vuoto. Se è su iCloud, scaricalo prima sul dispositivo.');
-    const a = await open(buf);
-    if (!a.names.length) throw new Error('nel fumetto non ci sono pagine immagine.');
+    if (!file.size) throw fail('il file è vuoto. Se è su iCloud, scaricalo prima sul dispositivo.');
+    const a = await open(file);   /* il file non viene letto per intero: solo l'indice e la prima pagina */
+    if (!a.names.length) throw fail('nel fumetto non ci sono pagine immagine.');
     const first = await a.get(a.names[0]);
     const cover = await shrinkCover(new Blob([first], { type: mimeOf(a.names[0]) }));
     const title = file.name.replace(/\.(cbr|cbz)$/i, '').replace(/[_]+/g, ' ').trim() || 'Fumetto';
     const n = a.names.length;
     const rec = prep({
-      id: uid(), kind: 'comic', title, author: 'Fumetto', lang: '', desc: '', publisher: '', date: '', series: '', cover, size: buf.byteLength,
+      id: uid(), kind: 'comic', title, author: 'Fumetto', lang: '', desc: '', publisher: '', date: '', series: '', cover, size: file.size,
       added: Date.now(), opened: 0, spineChars: [n], spineWords: [n * 30], totalChars: n, totalWords: n * 30, cpp: 1,
       toc: [{ label: 'Pagine', spine: 0, level: 0, off: 0 }], pos: { spine: 0, off: 0 }, progress: 0, readSecs: 0, finished: false,
       shelves: [], bookmarks: [], hl: [], pages: n, rtl: false
     });
     if (books.some(b => b.title === rec.title && b.size === rec.size)) return 'dup';
-    await DB.putFile(rec.id, buf); await DB.put(rec); books.push(rec);
+    /* i file grandi si salvano come Blob (restano su disco), quelli piccoli come ArrayBuffer (più compatibile) */
+    await DB.putFile(rec.id, file.size > 150 * 1048576 ? file : await file.arrayBuffer()); await DB.put(rec); books.push(rec);
     return rec;
   }
 
@@ -117,9 +174,9 @@ const COMIC = (function () {
     if (!C.pend.has(i)) {
       const arch = C.arch;
       C.pend.set(i, (async () => {
-        const d = await arch.get(C.names[i]); if (!d) throw new Error('pagina non leggibile');
+        const d = await arch.get(C.names[i]); if (!d) throw fail('pagina non leggibile');
         const u = URL.createObjectURL(new Blob([d], { type: mimeOf(C.names[i]) }));
-        if (arch !== C.arch) { URL.revokeObjectURL(u); throw new Error('chiuso'); }
+        if (arch !== C.arch) { URL.revokeObjectURL(u); throw fail('chiuso'); }
         C.cache.set(i, u); return u;
       })().finally(() => C.pend.delete(i)));
     }
@@ -213,10 +270,10 @@ const COMIC = (function () {
     syncStatusBar('notte');
     await nextPaint();
     try {
-      const buf = await DB.file(rec.id); if (!buf) throw new Error('il file del fumetto non è più disponibile');
+      const buf = await DB.file(rec.id); if (!buf) throw fail('il file del fumetto non è più disponibile');
       const a = await open(buf);
       if (tok !== C.tok) return;
-      if (!a.names.length) throw new Error('nel fumetto non ci sono pagine leggibili');
+      if (!a.names.length) throw fail('nel fumetto non ci sono pagine leggibili');
       cleanup(); C.arch = a; C.names = a.names; C.n = a.names.length;
     } catch (e) {
       console.error(e); toast('Impossibile aprire il fumetto: ' + niceErr(e), 5000);
