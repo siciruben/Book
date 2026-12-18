@@ -523,7 +523,8 @@ input,textarea,select{font-size:16px;-webkit-user-select:text;user-select:text}
 /* ---------- lettore fumetti (CBR / CBZ) ---------- */
 #comic{background:#0b0a09;color:#e8e2d6;z-index:45;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
 #comic .cm-stage{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden;touch-action:none}
-#comic .cm-img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;transform-origin:center;will-change:transform;pointer-events:none}
+#comic .cm-img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;transform-origin:center;pointer-events:none}
+#comic .cm-img.zm{will-change:transform}   /* solo mentre si zooma: a riposo il browser ridisegna l'immagine alla risoluzione piena */
 #comic .cm-stage.fitw{place-items:start center;overflow:hidden}
 #comic .cm-stage.fitw .cm-img{width:100%;max-height:none}
 #comic .bar{background:color-mix(in srgb,#0b0a09 86%,transparent);color:#e8e2d6;--ink:#e8e2d6;--line:#3a352f;--accent:#e2704f;--surface2:#211e1b}
@@ -537,3 +538,15 @@ input,textarea,select{font-size:16px;-webkit-user-select:text;user-select:text}
 #comic .cm-load[hidden]{display:none}
 #comic.cm-wait .cm-img{opacity:.35;transition:opacity .2s}
 #comic.cm-wait .cm-stage::after{content:'';position:absolute;left:50%;top:50%;width:28px;height:28px;margin:-14px;border-radius:50%;border:3px solid #3a352f;border-top-color:#e2704f;animation:sp .8s linear infinite}
+
+/* ---------- fumetti: effetti di sfogliamento e opzioni di lettura ---------- */
+#comic .pcard{background:#0b0a09;box-shadow:0 0 0 1px rgba(255,255,255,.16),0 0 calc(30px*var(--sh,.5)) rgba(255,255,255,calc(.10*var(--sh,.5)))}
+#comic .cm-fade{background:#0b0a09}
+#comic.turning .bar{z-index:1;transition:none}
+#comic .cm-scrim{position:absolute;inset:0;background:rgba(0,0,0,.45);z-index:29}
+#comic .cm-pop{position:absolute;left:0;right:0;bottom:0;max-height:78%;overflow-y:auto;z-index:30;background:var(--surface);color:var(--ink);border-radius:30px 30px 0 0;padding:22px 22px calc(18px + var(--sab));display:flex;flex-direction:column;gap:20px;-webkit-overflow-scrolling:touch;
+  --surface:#1b1815;--surface2:#2a2622;--ink:#e8e2d6;--muted:#9a9082;--line:#3a352f;--accent:#e2704f;box-shadow:0 -10px 40px rgba(0,0,0,.5)}
+#comic .cm-pop[hidden],#comic .cm-scrim[hidden]{display:none}
+#comic .cm-pop .aa-h h2{margin:0;font:600 20px/1.1 var(--display)}
+#comic .cm-pop .seg button{font-size:13px;padding:10px 2px}
+@media (min-width:700px){#comic .cm-pop{left:auto;right:14px;bottom:auto;top:calc(58px + var(--sat));width:392px;max-height:calc(100% - 90px - var(--sat));border-radius:26px;border:1px solid var(--line)}#comic .cm-scrim{background:transparent}}
