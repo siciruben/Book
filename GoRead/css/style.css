@@ -519,3 +519,19 @@ input,textarea,select{font-size:16px;-webkit-user-select:text;user-select:text}
 .tb,#bBack{position:relative}
 .hap{position:absolute;inset:0;z-index:3;display:block;margin:0;opacity:0;border-radius:inherit;-webkit-tap-highlight-color:transparent}
 .hap input{position:absolute;left:50%;top:50%;margin:0;transform:translate(-50%,-50%);pointer-events:none}
+
+/* ---------- lettore fumetti (CBR / CBZ) ---------- */
+#comic{background:#0b0a09;color:#e8e2d6;z-index:45;overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none}
+#comic .cm-stage{position:absolute;inset:0;display:grid;place-items:center;overflow:hidden;touch-action:none}
+#comic .cm-img{max-width:100%;max-height:100%;width:auto;height:auto;object-fit:contain;transform-origin:center;will-change:transform;pointer-events:none}
+#comic .cm-stage.fitw{place-items:start center;overflow:hidden}
+#comic .cm-stage.fitw .cm-img{width:100%;max-height:none}
+#comic .bar{background:color-mix(in srgb,#0b0a09 86%,transparent);color:#e8e2d6;--ink:#e8e2d6;--line:#3a352f;--accent:#e2704f;--surface2:#211e1b}
+#comic .bar.top{transform:translateY(-102%)}
+#comic .bar.bottom{transform:translateY(102%)}
+#comic.chrome-on .bar.top,#comic.chrome-on .bar.bottom{transform:none}
+#comic .cm-top .chip{color:#e8e2d6;border-color:#3a352f;margin-right:6px}
+#comic .cm-top .rtitle{flex:1;min-width:0}
+#comic .cm-bot{bottom:0}
+#comic .cm-load{position:absolute;inset:0;z-index:10;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;background:#0b0a09}
+#comic .cm-load[hidden]{display:none}

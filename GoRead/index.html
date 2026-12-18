@@ -31,7 +31,7 @@
         <div class="pg-scroll"><div class="pg-in wide">
           <div class="pg-head"><h1 class="pg-title">Libreria</h1>
             <div class="pg-acts"><button id="btnView" class="rb" aria-label="Cambia vista"></button><button id="btnAdd" class="rb dark" aria-label="Aggiungi libri"></button></div>
-            <input id="fileIn" type="file" accept=".epub,application/epub+zip" multiple hidden>
+            <input id="fileIn" type="file" accept=".epub,.cbr,.cbz,application/epub+zip,application/vnd.comicbook-rar,application/vnd.comicbook+zip,application/x-cbr,application/x-cbz" multiple hidden>
           </div>
           <label class="ul-search"><span id="icLibSearch"></span><input id="libSearch" type="search" placeholder="Cerca titolo o autore" aria-label="Cerca titolo o autore" autocomplete="off"></label>
           <nav id="statusTabs" class="stabs" aria-label="Stato di lettura"></nav>
@@ -62,7 +62,7 @@
       <section id="pgStats" class="tabpage" hidden><div class="pg-scroll"><div class="pg-in" id="statsIn"></div></div></section>
     </div>
     <nav id="tabbar" aria-label="Sezioni"></nav>
-    <div id="dropOverlay" hidden><div>Rilascia i file EPUB per aggiungerli</div></div>
+    <div id="dropOverlay" hidden><div>Rilascia i file EPUB, CBR o CBZ per aggiungerli</div></div>
   </main>
 
   <section id="bookpage" class="view" hidden aria-label="Scheda libro"></section>
@@ -135,7 +135,8 @@
 <script src="js/vendor/jszip.min.js"></script>
 <script src="js/epub.js"></script>
 <script src="js/curl.js?v=18"></script>
-<script src="js/app.js?v=31"></script>
+<script src="js/comic.js?v=1"></script>
+<script src="js/app.js?v=32"></script>
 <script>if("serviceWorker"in navigator&&location.protocol.startsWith("http"))addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));</script>
 </body>
 </html>

@@ -6,6 +6,7 @@ Interfaccia «Editoriale»: carta calda, titoli serif in corsivo (Crimson Pro), 
 
 ## Funzioni
 
+- Fumetti **CBR e CBZ**: si aggiungono come gli EPUB e si leggono a pagina intera (tocco ai bordi o scorrimento per girare, doppio tocco e pizzico per ingrandire, modalità manga da destra a sinistra, adattamento a pagina o larghezza). Il decoder RAR (node-unrar-js, WebAssembly) è in `js/vendor/`
 - Libreria con copertine, raccolte, ordinamento, vista a griglia o elenco
 - Effetti di sfogliamento (da «Aa»): stile Libri di iOS, con la pagina che scivola via con gli angoli arrotondati e segue il dito; oppure **Curl geometrico** (la piega segue il punto in cui afferri la pagina e l’altezza del dito, con retro, luce e ombre), scorrimento, dissolvenza, nessuno
 - Ottimizzato per iPhone e mobile: aree sicure (notch e barra Home), installabile dalla schermata Home, niente zoom sui campi
@@ -44,7 +45,8 @@ index.html          pagina e struttura
 css/style.css       stile (tema GoRead)
 js/app.js           libreria, lettore, statistiche
 js/epub.js          parser EPUB e libro di esempio
-js/vendor/          JSZip 3.10.1 (MIT / GPLv3)
+js/comic.js         importazione e lettore di fumetti CBR/CBZ
+js/vendor/          JSZip 3.10.1 (MIT / GPLv3), node-unrar-js 2.0.2 (MIT)
 sw.js               service worker per l'uso offline
 manifest.webmanifest
 ```

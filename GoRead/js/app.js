@@ -1,5 +1,5 @@
 'use strict';
-/* GoRead · libreria e lettore EPUB */
+/* GoRead · libreria e lettore EPUB e fumetti */
 
 /* ======================= utilità ======================= */
 const $ = (s, r = document) => r.querySelector(s);
@@ -342,7 +342,7 @@ function renderToday() {
     h += `<article class="cont" data-book="${cur.id}" tabindex="0" role="button" aria-label="${esc(cur.title)}">${coverEl(cur)}<div class="cont-b"><div class="eyebrow crim">${going ? 'Continua a leggere' : (cur.finished ? 'Letto di recente' : 'Da cominciare')}</div><h2 class="cont-t">${esc(cur.title)}</h2><div class="cont-a">${esc(cur.author)}</div><div class="cont-f"><div class="cont-r"><span>${going ? esc(chapLabelOf(cur, G)) : fmtMin(cur.totalWords / S.wpm) + ' di lettura'}</span><span>${cur.finished ? 'Finito' : p + '%'}</span></div><div class="pbar"><i style="width:${p}%"></i></div></div></div></article>
     <button class="btn-dark" data-read="${cur.id}">${I.play}<span>${going ? 'Riprendi · pag. ' + nf(pageOf(cur, G)) : (cur.finished ? 'Rileggi' : 'Inizia a leggere')}</span></button>`;
   } else {
-    h += `<div class="empty"><h2>Aggiungi il primo libro</h2><div class="muted">Trascina un file EPUB in questa finestra, oppure scegli i file dal dispositivo.</div><div class="row"><button class="btn primary" data-add>Aggiungi libri</button><button class="btn" data-demo>Libro di esempio</button></div></div>`;
+    h += `<div class="empty"><h2>Aggiungi il primo libro</h2><div class="muted">Trascina un file EPUB, CBR o CBZ in questa finestra, oppure scegli i file dal dispositivo.</div><div class="row"><button class="btn primary" data-add>Aggiungi libri</button><button class="btn" data-demo>Libro di esempio</button></div></div>`;
   }
   h += `<button class="goalrow" data-go="stats" aria-label="Obiettivo di lettura: apri le statistiche"><div><div class="eyebrow">Obiettivo di oggi</div><div class="goal-v">${mins} <small>di ${S.goal} minuti</small></div><div class="goal-s">${st ? st + ' ' + plural(st, 'giorno', 'giorni') + ' di fila' : 'Nessuna serie in corso'}</div></div>${gbarsHtml()}</button>`;
   const q = quoteOfDay();
@@ -388,7 +388,7 @@ function renderLibTab() {
   const em = $('#emptyMsg');
   em.hidden = l.length > 0;
   if (!l.length) {
-    em.innerHTML = books.length ? `<h2>Nessun risultato</h2><div class="muted">Prova con un altro titolo, uno stato diverso o un'altra raccolta.</div>` : `<h2>La libreria è vuota</h2><div class="muted">Aggiungi un EPUB oppure parti dal libro di esempio.</div><div class="row"><button class="btn primary" data-add>Aggiungi libri</button><button class="btn" data-demo>Libro di esempio</button></div>`;
+    em.innerHTML = books.length ? `<h2>Nessun risultato</h2><div class="muted">Prova con un altro titolo, uno stato diverso o un'altra raccolta.</div>` : `<h2>La libreria è vuota</h2><div class="muted">Aggiungi un EPUB o un fumetto CBR/CBZ oppure parti dal libro di esempio.</div><div class="row"><button class="btn primary" data-add>Aggiungi libri</button><button class="btn" data-demo>Libro di esempio</button></div>`;
   }
   $('#btnView').innerHTML = S.libView === 'list' ? I.grid : I.rows;
   $('#btnView').setAttribute('aria-label', S.libView === 'list' ? 'Mostra le copertine' : 'Mostra l’elenco');
@@ -671,11 +671,11 @@ async function importOne(buf) {
   return rec;
 }
 async function importFiles(files) {
-  const list = [...files].filter(f => /\.epub$/i.test(f.name) || f.type === 'application/epub+zip');
-  if (!list.length) { toast('Scegli file con estensione .epub'); return; }
+  const list = [...files].filter(f => /\.epub$/i.test(f.name) || f.type === 'application/epub+zip' || COMIC.isComicFile(f));
+  if (!list.length) { toast('Scegli file EPUB, CBR o CBZ'); return; }
   let ok = 0, dup = 0;
   for (const f of list) {
-    try { const r = await importOne(await readBuf(f)); if (r === 'dup') dup++; else ok++; }
+    try { const r = COMIC.isComicFile(f) ? await COMIC.importOne(f) : await importOne(await readBuf(f)); if (r === 'dup') dup++; else ok++; }
     catch (e) { console.error(e); toast(`Non riesco ad aprire «${f.name}»: ${niceErr(e)}`, 6500); await sleep(2500); }
   }
   renderLibrary();
@@ -910,6 +910,7 @@ function nextPaint() {
 }
 async function openReader(id, at) {
   const rec = books.find(b => b.id === id); if (!rec) return;
+  if (rec.kind === 'comic') return COMIC.openComic(rec);
   const rd = $('#reader');
   /* Il tema di lettura e la barra di stato vanno applicati SUBITO, nello stesso fotogramma in cui si cambia vista:
      prima si aspettava che il file fosse letto e l'EPUB aperto, e la barra cambiava colore in ritardo. */
@@ -2189,7 +2190,7 @@ function bindReader() {
 
 /* ======================= backup: esporta e importa ======================= */
 const BK_FORMAT = 1;
-const BK_USER = ['pos', 'progress', 'readSecs', 'finished', 'finishedAt', 'opened', 'shelves', 'bookmarks', 'hl'];
+const BK_USER = ['rtl', 'fit', 'pos', 'progress', 'readSecs', 'finished', 'finishedAt', 'opened', 'shelves', 'bookmarks', 'hl'];
 const bkUser = b => { const o = { id: b.id, title: b.title, author: b.author, size: b.size }; for (const k of BK_USER) if (b[k] !== undefined) o[k] = b[k]; return o; };
 const bkSize = n => n >= 1048576 ? (n / 1048576).toFixed(1).replace('.', ',') + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
 function bkSaveBlob(blob, name) {
